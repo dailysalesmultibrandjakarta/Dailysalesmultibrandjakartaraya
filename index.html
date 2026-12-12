@@ -978,7 +978,28 @@ async function sbFetch(name){
   if (SB_URL.indexOf('http') !== 0){ msg('Project URL dan key belum diisi di index.html.'); return; }
   if (!window.supabase){ msg('Gagal memuat Supabase. Periksa internet lalu muat ulang.'); return; }
   sbClient = window.supabase.createClient(SB_URL, SB_KEY);
+  /* ===== LOGOUT OTOMATIS bila tidak dipakai ===== */
+  const IDLE_MS = 5 * 60 * 1000;          // 5 menit
+  const IDLE_KEY = 'sb_last_activity';
+  let mem = 0, active = false, leaving = false;
+  function lastSeen(){ try{ return Number(localStorage.getItem(IDLE_KEY)) || mem; }catch(e){ return mem; } }
+  function touch(){ mem = Date.now(); try{ localStorage.setItem(IDLE_KEY, String(mem)); }catch(e){} }
+  function idle(){ return Date.now() - lastSeen() > IDLE_MS; }
+  async function logout(reason){
+    if (leaving) return; leaving = true; active = false;
+    el('sbGate').style.display = 'flex';
+    try{ if (reason) sessionStorage.setItem('sb_reason', reason); }catch(e){}
+    try{ await sbClient.auth.signOut({scope:'local'}); } finally { location.reload(); }
+  }
+  function check(){ if (active && idle()) logout('idle'); }
+  function activity(){ if (!active) return; if (idle()) logout('idle'); else touch(); }
+  ['pointerdown','pointermove','keydown','wheel','touchstart','scroll'].forEach(function(n){ window.addEventListener(n, activity, {capture:true, passive:true}); });
+  setInterval(check, 5000);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 5 menit tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
   function open(session){
+    touch(); active = true;
     sbIsAdmin = !!(session.user.app_metadata && session.user.app_metadata.role === 'admin');
     el('sbGate').style.display = 'none';
     el('sbOut').style.display = 'block';
@@ -994,8 +1015,11 @@ async function sbFetch(name){
   }
   el('sbBtn').onclick = login;
   el('sbPass').onkeydown = function(e){ if (e.key === 'Enter') login(); };
-  el('sbOut').onclick = async function(){ await sbClient.auth.signOut(); location.reload(); };
-  sbClient.auth.getSession().then(function(r){ if (r.data.session) open(r.data.session); });
+  el('sbOut').onclick = function(){ logout(); };
+  sbClient.auth.getSession().then(function(r){
+    if (!r.data.session) return;
+    if (idle()) logout('idle'); else open(r.data.session);
+  });
 })();
 </script>
 <div id="app"></div>
