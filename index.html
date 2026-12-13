@@ -1050,6 +1050,47 @@ async function sbFetch(name){
   };
 })();
 </script>
+<button id="sbPw" type="button" style="display:none;position:fixed;right:12px;bottom:56px;z-index:9999;padding:8px 14px;border:0;border-radius:20px;background:#475569;color:#fff;font-size:13px;cursor:pointer;">Ganti Password</button>
+<div id="sbPwBox" style="display:none;position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.6);align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif;">
+  <div style="background:#fff;color:#14212b;border-radius:14px;padding:24px;width:100%;max-width:340px;">
+    <h2 style="margin:0 0 16px;font-size:20px;">Ganti password</h2>
+    <input id="sbPwOld" type="password" placeholder="Password lama" aria-label="Password lama" autocomplete="current-password">
+    <input id="sbPwNew" type="password" placeholder="Password baru (min. 8 karakter)" aria-label="Password baru" autocomplete="new-password">
+    <input id="sbPwRep" type="password" placeholder="Ulangi password baru" aria-label="Ulangi password baru" autocomplete="new-password">
+    <p id="sbPwMsg" role="alert" style="margin:0 0 10px;font-size:13px;color:#b42318;"></p>
+    <button id="sbPwSave" type="button" style="width:100%;padding:12px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-size:16px;cursor:pointer;">Simpan</button>
+    <button id="sbPwCancel" type="button" style="width:100%;padding:10px;margin-top:8px;border:0;background:transparent;color:#475569;font-size:14px;cursor:pointer;">Batal</button>
+  </div>
+</div>
+<style>#sbPwBox input{width:100%;box-sizing:border-box;padding:11px;margin-bottom:10px;border:1px solid #9aa8b3;border-radius:8px;font-size:16px;background:#fff;color:#14212b;}</style>
+<script>
+/* ===== GANTI PASSWORD (untuk semua akun yang sudah login) ===== */
+(function(){
+  const el = function(id){ return document.getElementById(id); };
+  const msg = function(t){ el('sbPwMsg').textContent = t; };
+  function close(){ el('sbPwBox').style.display = 'none'; ['sbPwOld','sbPwNew','sbPwRep'].forEach(function(i){ el(i).value = ''; }); msg(''); }
+  sbReady.then(function(){ el('sbPw').style.display = 'block'; if (sbIsAdmin) el('sbPw').style.bottom = '100px'; });
+  el('sbPw').onclick = function(){ el('sbPwBox').style.display = 'flex'; };
+  el('sbPwCancel').onclick = close;
+  el('sbPwSave').onclick = async function(){
+    const lama = el('sbPwOld').value, baru = el('sbPwNew').value;
+    if (!lama) return msg('Isi password lama.');
+    if (baru.length < 8) return msg('Password baru minimal 8 karakter.');
+    if (baru !== el('sbPwRep').value) return msg('Ulangan password baru tidak sama.');
+    if (baru === lama) return msg('Password baru harus berbeda dari yang lama.');
+    msg(''); el('sbPwSave').disabled = true;
+    try{
+      const s = await sbClient.auth.getSession();
+      const cek = await sbClient.auth.signInWithPassword({email: s.data.session.user.email, password: lama});
+      if (cek.error) return msg('Password lama salah atau koneksi bermasalah.');
+      const r = await sbClient.auth.updateUser({password: baru});
+      if (r.error) return msg('Gagal: ' + r.error.message);
+      close(); alert('Password berhasil diganti.');
+    }catch(e){ msg('Gagal. Periksa koneksi internet.'); }
+    finally{ el('sbPwSave').disabled = false; }
+  };
+})();
+</script>
 <div id="app"></div>
 <input type="file" id="fileInput" accept=".xlsx,.xls" onchange="handleFileUpload(event)">
 <input type="file" id="stockFileInput" accept=".xlsx,.xls" onchange="stockUpload(event)" style="display:none">
