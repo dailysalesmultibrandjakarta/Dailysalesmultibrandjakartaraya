@@ -945,83 +945,6 @@ body.theme-soft .stk-pv table.pivot-tbl.pv-hp tr.pv-store td[style*="background:
 </style>
 </head>
 <body>
-<div id="sbGate" style="position:fixed;inset:0;z-index:2147483647;background:#0f2a43;display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif;">
-  <div style="background:#fff;color:#14212b;border-radius:14px;padding:24px;width:100%;max-width:340px;">
-    <h2 style="margin:0 0 16px;font-size:20px;">Masuk ke dashboard</h2>
-    <input id="sbEmail" type="email" placeholder="Email" aria-label="Email" autocomplete="username" style="width:100%;box-sizing:border-box;padding:11px;margin-bottom:10px;border:1px solid #9aa8b3;border-radius:8px;font-size:16px;">
-    <input id="sbPass" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:11px;margin-bottom:12px;border:1px solid #9aa8b3;border-radius:8px;font-size:16px;">
-    <button id="sbBtn" type="button" style="width:100%;padding:12px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-size:16px;cursor:pointer;">Masuk</button>
-    <p id="sbMsg" role="alert" style="margin:10px 0 0;font-size:13px;color:#b42318;"></p>
-  </div>
-</div>
-<button id="sbOut" type="button" style="display:none;position:fixed;right:12px;bottom:12px;z-index:9999;padding:8px 14px;border:0;border-radius:20px;background:#0f2a43;color:#fff;font-size:13px;cursor:pointer;">Keluar</button>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script>
-/* ===== ISI DUA BARIS INI (Supabase > Project Settings > API) ===== */
-const SB_URL = 'https://uhjbwnjgsntfzpyodgrz.supabase.co';
-const SB_KEY = 'sb_publishable_vTIDrou2-E4ShGh-6Pz-rw_YE-_-2xN';   // JANGAN pakai service_role / secret key
-const SB_BUCKET = 'data';
-
-let sbClient = null, sbIsAdmin = false, sbDone;
-const sbReady = new Promise(function(r){ sbDone = r; });
-
-/* Pengganti fetch(): menunggu login, lalu mengambil file dari bucket private */
-async function sbFetch(name){
-  await sbReady;
-  const r = await sbClient.storage.from(SB_BUCKET).createSignedUrl(name, 60);
-  if (r.error){ console.warn('File ' + name + ' tidak bisa diambil:', r.error.message); return {ok:false}; }
-  return fetch(r.data.signedUrl, {cache:'no-store'});
-}
-(function(){
-  const el = function(id){ return document.getElementById(id); };
-  const msg = function(t){ el('sbMsg').textContent = t; };
-  if (SB_URL.indexOf('http') !== 0){ msg('Project URL dan key belum diisi di index.html.'); return; }
-  if (!window.supabase){ msg('Gagal memuat Supabase. Periksa internet lalu muat ulang.'); return; }
-  sbClient = window.supabase.createClient(SB_URL, SB_KEY);
-  /* ===== LOGOUT OTOMATIS bila tidak dipakai ===== */
-  const IDLE_MS = 5 * 60 * 1000;          // 5 menit
-  const IDLE_KEY = 'sb_last_activity';
-  let mem = 0, active = false, leaving = false;
-  function lastSeen(){ try{ return Number(localStorage.getItem(IDLE_KEY)) || mem; }catch(e){ return mem; } }
-  function touch(){ mem = Date.now(); try{ localStorage.setItem(IDLE_KEY, String(mem)); }catch(e){} }
-  function idle(){ return Date.now() - lastSeen() > IDLE_MS; }
-  async function logout(reason){
-    if (leaving) return; leaving = true; active = false;
-    el('sbGate').style.display = 'flex';
-    try{ if (reason) sessionStorage.setItem('sb_reason', reason); }catch(e){}
-    try{ await sbClient.auth.signOut({scope:'local'}); } finally { location.reload(); }
-  }
-  function check(){ if (active && idle()) logout('idle'); }
-  function activity(){ if (!active) return; if (idle()) logout('idle'); else touch(); }
-  ['pointerdown','pointermove','keydown','wheel','touchstart','scroll'].forEach(function(n){ window.addEventListener(n, activity, {capture:true, passive:true}); });
-  setInterval(check, 5000);
-  document.addEventListener('visibilitychange', check);
-  window.addEventListener('pageshow', check);
-  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 5 menit tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
-  function open(session){
-    touch(); active = true;
-    sbIsAdmin = !!(session.user.app_metadata && session.user.app_metadata.role === 'admin');
-    el('sbGate').style.display = 'none';
-    el('sbOut').style.display = 'block';
-    sbDone();
-  }
-  async function login(){
-    msg(''); el('sbBtn').disabled = true;
-    try{
-      const r = await sbClient.auth.signInWithPassword({email: el('sbEmail').value.trim(), password: el('sbPass').value});
-      if (r.error) msg('Tidak bisa masuk. Periksa email, password, dan koneksi internet.');
-      else open(r.data.session);
-    } finally { el('sbBtn').disabled = false; }
-  }
-  el('sbBtn').onclick = login;
-  el('sbPass').onkeydown = function(e){ if (e.key === 'Enter') login(); };
-  el('sbOut').onclick = function(){ logout(); };
-  sbClient.auth.getSession().then(function(r){
-    if (!r.data.session) return;
-    if (idle()) logout('idle'); else open(r.data.session);
-  });
-})();
-</script>
 <div id="app"></div>
 <input type="file" id="fileInput" accept=".xlsx,.xls" onchange="handleFileUpload(event)">
 <input type="file" id="stockFileInput" accept=".xlsx,.xls" onchange="stockUpload(event)" style="display:none">
@@ -1217,9 +1140,29 @@ function isTabletRow(igd, itemName){
   return TABLET_NAME_RE.test(String(itemName==null?'':itemName));
 }
 function recIsTablet(r){ return r[12]!==undefined ? !!r[12] : isTabletRow('', r[7]); }
-function recIsCnp(r){ return r[14]===1; }
+// CNP = penanda di Master Data ATAU no. invoice yang metode bayarnya "CLICK AND PICKUP" di data payment (sheet By Payment).
+let _cnpPaySrc = null, _cnpPayKeys = {};
+function payCnpKeys(){
+  let R = null; try{ R = payS.raw; }catch(e){ return _cnpPayKeys; }
+  if (R === _cnpPaySrc) return _cnpPayKeys;
+  _cnpPaySrc = R; _cnpPayKeys = {};
+  if (R && R.rows){
+    const isC = R.issuers.map(function(x){ return payClassify(x).g==='cnp'; });
+    R.rows.forEach(function(p){
+      if (!isC[p[3]]) return;
+      [p[2], p[5]].forEach(function(no){ if (no) payInvKeys(no).forEach(function(k){ if (k.charAt(0)!=='#') _cnpPayKeys[k] = 1; }); });
+    });
+  }
+  return _cnpPayKeys;
+}
+function recIsCnp(r){
+  if (r[14]===1) return true;
+  if (!r[11]) return false;
+  const K = payCnpKeys();
+  return payInvKeys(r[11]).some(function(k){ return k.charAt(0)!=='#' && K[k]===1; });
+}
 // Himpunan invoice (toko + nomor invoice) yang berisi transaksi CNP: seluruh invoice itu di-take out dari hitungan Invoice Device (seperti Tablet).
-function cnpInvoiceSet(recs){ const o = {}; recs.forEach(function(r){ if (r[14]===1 && r[11]) o[r[1]+'\u0001'+r[11]] = 1; }); return o; }
+function cnpInvoiceSet(recs){ const o = {}; recs.forEach(function(r){ if (r[11] && recIsCnp(r)) o[r[1]+'\u0001'+r[11]] = 1; }); return o; }
 function opEroCols(noVidio){ return noVidio ? OP_ERO_COLS.filter(function(g){ return g.k!=='Vidio'; }) : OP_ERO_COLS; } // noVidio: sembunyikan kolom Vidio (sisakan Vidio Lite)
 function opEroHeadTop(nv){ return opEroCols(nv).map(function(g){ return '<th colspan="2" style="background:'+g.bg+';color:'+g.fg+';">'+g.label+'</th>'; }).join(''); }
 function opEroHeadSub(nv){ return opEroCols(nv).map(function(g){ return '<th style="background:'+g.bg+';color:'+g.fg+';">Qty</th><th style="background:'+g.bg+';color:'+g.fg+';">Value</th>'; }).join(''); }
@@ -2300,6 +2243,14 @@ function parseWorkbook(wb, fileName){
       if (category==='Operator' && (/(^|[^A-Z])XL([^A-Z]|$)/i.test(brand) || /INDOSAT/i.test(brand)) && racingValue!==omzet && isFinite(qty) && qty!==0) racingValue = Math.abs(racingValue) * qty;
     }
     const dateISO = excelDateToISO(row[col.order_date]);
+    // PRE ORDER (Reno 17 / Xiaomi 18): dikumpulkan sebelum filter kategori & PO(N) agar item DP tetap terbaca.
+    if (dateISO && siteDesc){
+      const _nmPO = col.item_name!==-1 && row[col.item_name]!=null ? String(row[col.item_name]).trim() : '';
+      const _ketPO = col.ket_po!==-1 && row[col.ket_po]!=null ? String(row[col.ket_po]).trim() : '';
+      const _artPO = col.article!==-1 && row[col.article]!=null ? String(row[col.article]).replace(/\.0+$/,'').replace(/\D/g,'').replace(/^0+/,'') : '';
+      const _pk = preOrderKey(_nmPO, _ketPO, brand, category, _artPO);
+      if (_pk) poRows.push([dateISO, siteDesc, _pk, qty, omzet, _nmPO || _ketPO || _artPO, _ketPO]);
+    }
     if (!dateISO || !siteDesc || !category) continue;
     categoriesSeen.add(category);
     if (brand && col.article!==-1 && row[col.article]!=null){ const _na = normArticle(row[col.article]); if (_na && !artBrandMap[_na]) artBrandMap[_na] = brand; } // brand per artikel, dipakai sheet Stock format nomor seri
@@ -2307,17 +2258,6 @@ function parseWorkbook(wb, fileName){
     const itemName = col.item_name!==-1 && row[col.item_name]!=null? String(row[col.item_name]).trim() : '';
     // PRE ORDER (Xiaomi 18 Series / Reno 17): dibaca dari kolom "Ket PO" di Master Data, dikumpulkan SEBELUM filter PO(N)/PO iPhone di bawah
     // supaya penjualan pre order tetap terbaca. Cocok bila Ket PO berlabel PO/Pre Order dan memuat nama produk, atau Ket PO berlabel PO + nama barang cocok.
-    const _ketPO = col.ket_po!==-1 && row[col.ket_po]!=null ? String(row[col.ket_po]).trim() : '';
-    if (_ketPO && !/^\s*NON[\s_-]*PO/i.test(_ketPO)){
-      const _poLabel = /(^|[^A-Za-z])(PO|PRE[\s_-]*ORDER)([^A-Za-z]|$)/i.test(_ketPO);
-      for (const _pk in PREORDER_DEFS){
-        const _pd = PREORDER_DEFS[_pk];
-        if ((_poLabel && _pd.re.test(_ketPO)) || (_poLabel && itemName && _pd.re.test(itemName) && normalizeBrandKey(brand)===_pk)){
-          poRows.push([dateISO, siteDesc, _pk, qty, omzet, itemName || _ketPO, _ketPO]);
-          break;
-        }
-      }
-    }
     // Item PO (N) (nama barang memuat "PO(N)" / "PO (N)", mis. VIVO V80 8/512GB GREEN PO(N)) TIDAK dihitung di dashboard (qty, value, AR, SOB, racing, stock/DOS).
     if (/PO\s*\(\s*N\s*\)/i.test(itemName)) continue;
     // site_desc dipakai langsung sebagai kunci "toko" di seluruh dashboard (tidak ada site_code terpisah di master data ini)
@@ -2625,7 +2565,7 @@ function applyExtStock(){
 }
 async function autoLoadStock(){
   try{
-    const resp = await sbFetch(STOCK_FILE);
+    const resp = await fetch(STOCK_FILE + '?v=' + Date.now(), {cache:'no-store'});
     if (!resp.ok) return; // tidak ada Stock.xlsx -> pakai sheet Stock di Master Data
     const lm = Date.parse(resp.headers.get('Last-Modified') || '');
     const buf = await resp.arrayBuffer();
@@ -2656,7 +2596,7 @@ window.addEventListener('load', autoLoadStock);
 const AUTO_MASTER_FILE = 'Master_Data_Area_Pak_Aris.xlsx';
 async function autoLoadMaster(){
   try{
-    const resp = await sbFetch(AUTO_MASTER_FILE);
+    const resp = await fetch(AUTO_MASTER_FILE + '?v=' + Date.now(), {cache:'no-store'});
     if (!resp.ok) return;               // file tidak ada -> tetap bisa upload manual
     const buf = await resp.arrayBuffer();
     try{ busyShow('Membaca master data...'); }catch(e){}
@@ -2838,7 +2778,6 @@ function downloadOrShare(html, filename){
   setTimeout(()=>URL.revokeObjectURL(url), 10000);
 }
 function shareFile(){
-  if (!sbIsAdmin){ alert('Bagikan File hanya untuk admin.'); return; }
   state.menuOpen = false;
   // Pakai salinan HTML asli saat dibuka (bukan DOM yang sedang tampil) supaya file bersih: tanpa popup/state tampilan yang tersisa.
   let html = window.__SRC_HTML__ || ('<!DOCTYPE html>\n' + document.documentElement.outerHTML);
@@ -3010,9 +2949,10 @@ function renderVlInvoices(d, selStore){
 }
 // Keterangan kecil di samping tombol: berapa invoice CNP yang di-take out (atau penanda CNP belum terdeteksi di Master Data)
 function vlCnpNote(){
-  const ci = state.raw && state.raw.cnpInfo;
-  if (!ci) return '<span style="font-size:11px;color:var(--muted);">CNP: muat ulang Master Data agar terdeteksi</span>';
-  return '<span style="font-size:11px;color:var(--muted);">'+(ci.rows>0 ? 'CNP di-take out: <b>'+ci.invoices+'</b> invoice' : (ci.cols>0 ? 'Tidak ada transaksi CNP di Master Data' : 'Penanda CNP belum terdeteksi di Master Data (perlu kolom CNP / keterangan)'))+'</span>';
+  const all = (state.raw && state.raw.records) || [];
+  const n = Object.keys(cnpInvoiceSet(all.filter(function(r){ return r[2]==='Device'; }))).length;
+  let P = null; try{ P = payPrep(); }catch(e){}
+  return '<span style="font-size:11px;color:var(--muted);">CNP di-take out: <b>'+n+'</b> invoice (seluruh periode data) &middot; '+(P ? 'data payment s/d '+escapeHtml(P.max) : 'data payment (By Payment) belum termuat')+'</span>';
 }
 function setVlMode(m){ state.vlMode = (m==='adj') ? 'adj' : 'real'; render(); }
 function setOpSimSel(i){ state.opSimSel = (i===0||i===1||i===2) ? i : 1; render(); }
@@ -3869,9 +3809,27 @@ function backToBrandStore(){ const k = state.brandPivotKey; state.brandPivotKey 
 // ===== Monitoring Pre Order (tombol di popup "Pencapaian <Brand> - by Store") =====
 // Ubah pola nama tipe di bawah bila nama barang di Master Data berbeda (mis. ditambah awalan "PO").
 const PREORDER_DEFS = {
-  OPPO:   {label:'Pre Order Reno 17',          short:'Reno 17',          re:/RENO\s*-?\s*17/i},
-  XIAOMI: {label:'Pre Order Xiaomi 18 Series', short:'Xiaomi 18 Series', re:/(XIAOMI|XM)\s*-?\s*18/i}
+  OPPO:   {label:'Pre Order Reno 17',          short:'Reno 17',          re:/RENO\s*-?\s*17(?!\d)/i},
+  XIAOMI: {label:'Pre Order Xiaomi 18 Series', short:'Xiaomi 18 Series', re:/(XIAOMI|XM)\s*-?\s*18(?!\d|\s*W(?![A-Z]))/i}
 };
+// Baris Pre Order: nama barang / Ket PO memuat produk, bukan "NON PO", dan (ada label PO / Pre Order ATAU unit Device brand tsb, walau Ket PO kosong).
+const PO_LABEL_RE = /(^|[^A-Za-z])(PO|PRE[\s_-]*ORDER)([^A-Za-z]|$)/i;
+// Daftar resmi item Pre Order (kode material): selalu dihitung, apa pun isi nama barang / Ket PO / kategorinya.
+const PREORDER_CODES = {};
+for (let c=9600006772; c<=9600006780; c++) PREORDER_CODES[c] = 'OPPO';   // DP Reno 17 / 17F PO(N)
+for (let c=8100324388; c<=8100324399; c++) PREORDER_CODES[c] = 'XIAOMI'; // Xiaomi 18 Pro / Pro Max
+function preOrderKey(itemName, ketPO, brand, category, article){
+  if (PREORDER_CODES[article]) return PREORDER_CODES[article];
+  if (/NON[\s_-]*PO([^A-Za-z]|$)/i.test(ketPO)) return '';
+  if (/(^|[^A-Za-z])(CASE|CASING|COVER|TEMPERED|PROTECTOR)([^A-Za-z]|$)/i.test(itemName)) return '';
+  const labeled = PO_LABEL_RE.test(ketPO) || PO_LABEL_RE.test(itemName);
+  for (const k in PREORDER_DEFS){
+    const re = PREORDER_DEFS[k].re;
+    if (!re.test(itemName) && !re.test(ketPO)) continue;
+    if (labeled || (category==='Device' && normalizeBrandKey(brand)===k)) return k;
+  }
+  return '';
+}
 function openPreOrder(bk){ state.poKey = bk; state.poSel = null; state.brandStoreKey = null; state.brandStoreSel = null; render(); }
 function closePreOrder(){ state.poKey = null; state.poSel = null; render(); }
 function backFromPreOrder(){ const k = state.poKey; state.poKey = null; state.poSel = null; state.brandStoreKey = k; state.brandStoreSel = null; state.brandStoreSub = 'ero'; render(); }
@@ -7811,7 +7769,7 @@ function renderPreOrderPopup(d){
   const hasItemName = !!(state.raw && state.raw.ketPoColumn);
   const byCode = {};
   (d.stores||[]).forEach(function(s){ byCode[s.site_code]=s; byCode[s.site_desc]=s; });
-  const agg = {}, typeTot = {};
+  const agg = {};
   let firstD = null, lastD = null;
   ((state.raw && state.raw.poRows) || []).filter(function(p){
     return p[2]===bk && p[0]>=state.dateFrom && p[0]<=state.dateTo && (!state.selectedStore || p[1]===state.selectedStore);
@@ -7823,8 +7781,6 @@ function renderPreOrderPopup(d){
     a.qty += r[4]; a.omzet += r[5];
     const t = a.types[tn] || (a.types[tn] = {qty:0, omzet:0, dates:{}});
     t.qty += r[4]; t.omzet += r[5]; if (r[4]>0) t.dates[r[0]] = (t.dates[r[0]]||0) + r[4];
-    const tt = typeTot[tn] || (typeTot[tn] = {qty:0, omzet:0});
-    tt.qty += r[4]; tt.omzet += r[5];
     if (r[4]>0){ if (firstD===null || r[0]<firstD) firstD = r[0]; if (lastD===null || r[0]>lastD) lastD = r[0]; }
   });
   const proj = isProjectionMode();
@@ -7884,7 +7840,7 @@ function renderPreOrderPopup(d){
     ? '<div class="achv-table-wrap"><table><thead><tr><th rowspan="2">SAP CODE</th><th rowspan="2" class="cat-nm">STORE NAME</th><th colspan="2">MTD</th><th colspan="2">'+cmpLbl+'</th></tr>'
       +'<tr><th>QTY</th><th>VALUE</th><th>QTY</th><th>VALUE</th></tr></thead><tbody>'+body
       +'</tbody><tfoot><tr><td></td><td class="cat-nm" style="font-weight:800;color:var(--text-strong);">TOTAL</td><td'+B+'>'+fmt(totQ)+'</td><td'+B+'>'+fmt(totO)+'</td><td'+B+'>'+fmt(totEQ)+'</td><td'+B+'>'+fmt(totEV)+'</td></tr></tfoot></table></div>'
-      +(hasItemName ? '' : '<div class="cat-hint">Master Data belum punya kolom <b>Ket PO</b>, jadi penjualan pre order belum bisa dikenali.</div>')
+      +'<div class="cat-hint x-note">Data penjualan di Master Data s/d <b>'+escapeHtml(String((state.raw && state.raw.date_max) || '-'))+'</b>. Dihitung: nama barang / Ket PO memuat '+escapeHtml(def.short)+' (selain NON PO).'+(hasItemName ? '' : ' Kolom Ket PO tidak ada, dibaca dari nama barang.')+'</div>'
     : '<div class="cat-hint">Belum ada data toko.</div>';
   return '<div class="cat-overlay" onclick="if(event.target===this)closePreOrder()">'
     +'<div class="cat-detail">'
@@ -7894,7 +7850,6 @@ function renderPreOrderPopup(d){
       +'<span class="x cap-hide" onclick="closePreOrder()" title="Tutup (Esc)">\u2715 Tutup</span></span></div>'
     +sumCards
     +'<h4>\uD83C\uDFEC BY STORE</h4>'+table
-    +(entries.length ? '<h4 style="margin-top:12px;">\uD83D\uDCF1 BY TIPE (SEMUA TOKO)</h4><div class="achv-table-wrap">'+typeTable(typeTot, false)+'</div>' : '')
     +'<div class="cat-hint x-note" style="margin-top:6px;">\uD83D\uDC46 Klik nama toko untuk melihat tipe terjual &amp; tanggal penjualannya.</div>'
     +'<div class="cat-note">*Dikelompokkan per TSH/Area (baris oranye = subtotal TSH/Area). Penjualan Device '+escapeHtml(def.short)+' (nama tipe mengandung &quot;'+escapeHtml(def.short)+'&quot;) pada rentang tanggal dashboard yang dipilih; retur ikut dikurangkan. EST = proyeksi sampai akhir bulan (sama seperti slide by Store); tanpa target.</div>'
   +'</div></div>';
@@ -11104,7 +11059,7 @@ function payUpload(evt){
 async function payAutoLoad(){
   try{
     if (payS.fromMaster) return; // sheet "By Payment" di Master Data sudah termuat -> itu sumber utama
-    const resp = await sbFetch(PAY_FILE);
+    const resp = await fetch(PAY_FILE + '?v=' + Date.now(), {cache:'no-store'});
     if (!resp.ok) return;
     if (payS.fromMaster) return;
     const wb = XLSX.read(fixZip64Local(new Uint8Array(await resp.arrayBuffer())), {type:'array'});
