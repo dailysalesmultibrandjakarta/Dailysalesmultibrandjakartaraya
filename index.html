@@ -945,6 +945,160 @@ body.theme-soft .stk-pv table.pivot-tbl.pv-hp tr.pv-store td[style*="background:
 </style>
 </head>
 <body>
+<div id="sbGate" style="position:fixed;inset:0;z-index:2147483647;background:#0f2a43;display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif;">
+  <div style="background:#fff;color:#14212b;border-radius:14px;padding:24px;width:100%;max-width:340px;">
+    <h2 style="margin:0 0 16px;font-size:20px;">Masuk ke dashboard</h2>
+    <input id="sbEmail" type="email" placeholder="Email" aria-label="Email" autocomplete="username" style="width:100%;box-sizing:border-box;padding:11px;margin-bottom:10px;border:1px solid #9aa8b3;border-radius:8px;font-size:16px;">
+    <input id="sbPass" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:11px;margin-bottom:12px;border:1px solid #9aa8b3;border-radius:8px;font-size:16px;">
+    <button id="sbBtn" type="button" style="width:100%;padding:12px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-size:16px;cursor:pointer;">Masuk</button>
+    <p id="sbMsg" role="alert" style="margin:10px 0 0;font-size:13px;color:#b42318;"></p>
+    <button id="sbPwOpen" type="button" style="width:100%;margin-top:10px;padding:8px;border:0;background:transparent;color:#1f6feb;font-size:14px;text-decoration:underline;cursor:pointer;">Ganti password</button>
+    <p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:#52606d;">Cara ganti: klik <b>Ganti password</b>, isi email, password lama, lalu password baru dua kali, kemudian <b>Simpan</b>.<br>Lupa password? Hubungi admin.</p>
+  </div>
+</div>
+<button id="sbOut" type="button" style="display:none;position:fixed;right:12px;bottom:12px;z-index:9999;padding:8px 14px;border:0;border-radius:20px;background:#0f2a43;color:#fff;font-size:13px;cursor:pointer;">Keluar</button>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+/* ===== ISI DUA BARIS INI (Supabase > Project Settings > API) ===== */
+const SB_URL = 'https://uhjbwnjgsntfzpyodgrz.supabase.co';
+const SB_KEY = 'sb_publishable_vTIDrou2-E4ShGh-6Pz-rw_YE-_-2xN';   // JANGAN pakai service_role / secret key
+const SB_BUCKET = 'data';
+
+let sbClient = null, sbIsAdmin = false, sbDone;
+const sbReady = new Promise(function(r){ sbDone = r; });
+
+/* Pengganti fetch(): menunggu login, lalu mengambil file dari bucket private */
+async function sbFetch(name){
+  await sbReady;
+  const r = await sbClient.storage.from(SB_BUCKET).createSignedUrl(name, 60);
+  if (r.error){ console.warn('File ' + name + ' tidak bisa diambil:', r.error.message); if (name === AUTO_MASTER_FILE) alert('Data belum bisa dibaca dari Supabase: ' + r.error.message); return {ok:false}; }
+  return fetch(r.data.signedUrl, {cache:'no-store'});
+}
+(function(){
+  const el = function(id){ return document.getElementById(id); };
+  const msg = function(t){ el('sbMsg').textContent = t; };
+  if (SB_URL.indexOf('http') !== 0){ msg('Project URL dan key belum diisi di index.html.'); return; }
+  if (!window.supabase){ msg('Gagal memuat Supabase. Periksa internet lalu muat ulang.'); return; }
+  sbClient = window.supabase.createClient(SB_URL, SB_KEY);
+  /* ===== LOGOUT OTOMATIS bila tidak dipakai ===== */
+  const IDLE_MS = 5 * 60 * 1000;          // 5 menit
+  const IDLE_KEY = 'sb_last_activity';
+  let mem = 0, active = false, leaving = false;
+  function lastSeen(){ try{ return Number(localStorage.getItem(IDLE_KEY)) || mem; }catch(e){ return mem; } }
+  function touch(){ mem = Date.now(); try{ localStorage.setItem(IDLE_KEY, String(mem)); }catch(e){} }
+  function idle(){ return Date.now() - lastSeen() > IDLE_MS; }
+  async function logout(reason){
+    if (leaving) return; leaving = true; active = false;
+    el('sbGate').style.display = 'flex';
+    try{ if (reason) sessionStorage.setItem('sb_reason', reason); }catch(e){}
+    try{ await sbClient.auth.signOut({scope:'local'}); } finally { location.reload(); }
+  }
+  function check(){ if (active && idle()) logout('idle'); }
+  function activity(){ if (!active) return; if (idle()) logout('idle'); else touch(); }
+  ['pointerdown','pointermove','keydown','wheel','touchstart','scroll'].forEach(function(n){ window.addEventListener(n, activity, {capture:true, passive:true}); });
+  setInterval(check, 5000);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 5 menit tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
+  function open(session){
+    touch(); active = true;
+    sbIsAdmin = !!(session.user.app_metadata && session.user.app_metadata.role === 'admin');
+    el('sbGate').style.display = 'none';
+    el('sbOut').style.display = 'block';
+    sbDone();
+  }
+  async function login(){
+    msg(''); el('sbBtn').disabled = true;
+    try{
+      const r = await sbClient.auth.signInWithPassword({email: el('sbEmail').value.trim(), password: el('sbPass').value});
+      if (r.error) msg('Tidak bisa masuk. Periksa email, password, dan koneksi internet.');
+      else open(r.data.session);
+    } finally { el('sbBtn').disabled = false; }
+  }
+  el('sbBtn').onclick = login;
+  el('sbPass').onkeydown = function(e){ if (e.key === 'Enter') login(); };
+  el('sbOut').onclick = function(){ logout(); };
+  sbClient.auth.getSession().then(function(r){
+    if (!r.data.session) return;
+    if (idle()) logout('idle'); else open(r.data.session);
+  });
+})();
+</script>
+<button id="sbUp" type="button" style="display:none;position:fixed;right:12px;bottom:56px;z-index:9999;padding:8px 14px;border:0;border-radius:20px;background:#1f6feb;color:#fff;font-size:13px;cursor:pointer;">Update Data</button>
+<input id="sbUpFile" type="file" accept=".xlsx" style="display:none">
+<script>
+/* ===== UPDATE DATA HARIAN (khusus admin): cek file lalu kirim ke Supabase ===== */
+(function(){
+  const btn = document.getElementById('sbUp'), inp = document.getElementById('sbUpFile');
+  sbReady.then(function(){ if (sbIsAdmin) btn.style.display = 'block'; });
+  btn.onclick = function(){ inp.click(); };
+  inp.onchange = async function(){
+    const file = inp.files[0]; inp.value = '';
+    if (!file) return;
+    btn.disabled = true; btn.textContent = 'Memeriksa file...';
+    try{
+      await new Promise(function(r){ setTimeout(r, 80); });
+      const buf = await file.arrayBuffer();
+      const parsed = parseWorkbook(readMasterWb(fixZip64Local(new Uint8Array(buf.slice(0)))), AUTO_MASTER_FILE);
+      if (!parsed || !parsed.records || !parsed.records.length) throw new Error('tidak ada data penjualan di file ini');
+      if (!confirm('Ganti data dashboard dengan "' + file.name + '"?\nData penjualan sampai: ' + (parsed.date_max || '-'))) return;
+      btn.textContent = 'Mengunggah...';
+      const r = await sbClient.storage.from(SB_BUCKET).upload(AUTO_MASTER_FILE, file, {upsert:true, cacheControl:'0', contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+      if (r.error) throw r.error;
+      alert('Data berhasil diperbarui.');
+      location.reload();
+    }catch(err){ alert('Gagal update data: ' + (err && err.message || err)); }
+    finally{ btn.disabled = false; btn.textContent = 'Update Data'; }
+  };
+})();
+</script>
+<div id="sbPwBox" style="display:none;position:fixed;inset:0;z-index:2147483647;background:#0f2a43;overflow:auto;padding:20px;box-sizing:border-box;font-family:system-ui,sans-serif;">
+  <div style="background:#fff;color:#14212b;border-radius:14px;padding:24px;box-sizing:border-box;width:100%;max-width:340px;margin:auto;">
+    <h2 style="margin:0 0 8px;font-size:20px;">Ganti password</h2>
+    <ol style="margin:0 0 14px;padding-left:18px;font-size:13px;line-height:1.6;color:#52606d;">
+      <li>Isi email dan password lama (password awal dari admin).</li>
+      <li>Buat password baru, minimal 8 karakter, lalu ulangi.</li>
+      <li>Klik Simpan, kemudian masuk dengan password baru.</li>
+    </ol>
+    <input id="sbPwEmail" type="email" placeholder="Email" aria-label="Email" autocomplete="username">
+    <input id="sbPwOld" type="password" placeholder="Password lama" aria-label="Password lama" autocomplete="current-password">
+    <input id="sbPwNew" type="password" placeholder="Password baru" aria-label="Password baru" autocomplete="new-password">
+    <input id="sbPwRep" type="password" placeholder="Ulangi password baru" aria-label="Ulangi password baru" autocomplete="new-password">
+    <p id="sbPwMsg" role="alert" style="margin:0 0 10px;font-size:13px;color:#b42318;"></p>
+    <button id="sbPwSave" type="button" style="width:100%;padding:12px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-size:16px;cursor:pointer;">Simpan</button>
+    <button id="sbPwCancel" type="button" style="width:100%;padding:10px;margin-top:8px;border:0;background:transparent;color:#475569;font-size:14px;cursor:pointer;">Kembali</button>
+  </div>
+</div>
+<style>#sbPwBox input{width:100%;box-sizing:border-box;padding:11px;margin-bottom:10px;border:1px solid #9aa8b3;border-radius:8px;font-size:16px;background:#fff;color:#14212b;}</style>
+<script>
+/* ===== GANTI PASSWORD dari halaman login ===== */
+(function(){
+  const el = function(id){ return document.getElementById(id); };
+  const msg = function(t){ el('sbPwMsg').textContent = t; };
+  function close(){ el('sbPwBox').style.display = 'none'; ['sbPwOld','sbPwNew','sbPwRep'].forEach(function(i){ el(i).value = ''; }); msg(''); }
+  el('sbPwOpen').onclick = function(){ el('sbPwEmail').value = el('sbEmail').value; el('sbPwBox').style.display = 'flex'; };
+  el('sbPwCancel').onclick = close;
+  el('sbPwSave').onclick = async function(){
+    const email = el('sbPwEmail').value.trim(), lama = el('sbPwOld').value, baru = el('sbPwNew').value;
+    if (!email || !lama) return msg('Isi email dan password lama.');
+    if (baru.length < 8) return msg('Password baru minimal 8 karakter.');
+    if (baru !== el('sbPwRep').value) return msg('Ulangan password baru tidak sama.');
+    if (baru === lama) return msg('Password baru harus berbeda dari yang lama.');
+    if (!sbClient) return msg('Koneksi belum siap. Muat ulang halaman.');
+    msg(''); el('sbPwSave').disabled = true;
+    try{
+      const cek = await sbClient.auth.signInWithPassword({email: email, password: lama});
+      if (cek.error) return msg('Email atau password lama salah.');
+      const r = await sbClient.auth.updateUser({password: baru});
+      await sbClient.auth.signOut({scope:'local'});
+      if (r.error) return msg('Gagal: ' + r.error.message);
+      close(); el('sbEmail').value = email; el('sbPass').value = '';
+      alert('Password berhasil diganti. Silakan masuk dengan password baru.');
+    }catch(e){ msg('Gagal. Periksa koneksi internet.'); }
+    finally{ el('sbPwSave').disabled = false; }
+  };
+})();
+</script>
 <div id="app"></div>
 <input type="file" id="fileInput" accept=".xlsx,.xls" onchange="handleFileUpload(event)">
 <input type="file" id="stockFileInput" accept=".xlsx,.xls" onchange="stockUpload(event)" style="display:none">
@@ -2565,7 +2719,7 @@ function applyExtStock(){
 }
 async function autoLoadStock(){
   try{
-    const resp = await fetch(STOCK_FILE + '?v=' + Date.now(), {cache:'no-store'});
+    const resp = await sbFetch(STOCK_FILE);
     if (!resp.ok) return; // tidak ada Stock.xlsx -> pakai sheet Stock di Master Data
     const lm = Date.parse(resp.headers.get('Last-Modified') || '');
     const buf = await resp.arrayBuffer();
@@ -2596,7 +2750,7 @@ window.addEventListener('load', autoLoadStock);
 const AUTO_MASTER_FILE = 'Master_Data_Area_Pak_Aris.xlsx';
 async function autoLoadMaster(){
   try{
-    const resp = await fetch(AUTO_MASTER_FILE + '?v=' + Date.now(), {cache:'no-store'});
+    const resp = await sbFetch(AUTO_MASTER_FILE);
     if (!resp.ok) return;               // file tidak ada -> tetap bisa upload manual
     const buf = await resp.arrayBuffer();
     try{ busyShow('Membaca master data...'); }catch(e){}
@@ -2778,6 +2932,7 @@ function downloadOrShare(html, filename){
   setTimeout(()=>URL.revokeObjectURL(url), 10000);
 }
 function shareFile(){
+  if (!sbIsAdmin){ alert('Bagikan File hanya untuk admin.'); return; }
   state.menuOpen = false;
   // Pakai salinan HTML asli saat dibuka (bukan DOM yang sedang tampil) supaya file bersih: tanpa popup/state tampilan yang tersisa.
   let html = window.__SRC_HTML__ || ('<!DOCTYPE html>\n' + document.documentElement.outerHTML);
@@ -11059,7 +11214,7 @@ function payUpload(evt){
 async function payAutoLoad(){
   try{
     if (payS.fromMaster) return; // sheet "By Payment" di Master Data sudah termuat -> itu sumber utama
-    const resp = await fetch(PAY_FILE + '?v=' + Date.now(), {cache:'no-store'});
+    const resp = await sbFetch(PAY_FILE);
     if (!resp.ok) return;
     if (payS.fromMaster) return;
     const wb = XLSX.read(fixZip64Local(new Uint8Array(await resp.arrayBuffer())), {type:'array'});
