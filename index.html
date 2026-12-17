@@ -8363,7 +8363,7 @@ function samIncCompute(d){
     o.code = code0; o.key = s.site_code; o.name = s.site_desc; o.det = det[s.site_code];
     o.part = tt[0]>0; o.area = racingAreaOf(s.site_desc);
     return o;
-  }).filter(function(o){ return !!SAM_IMG[o.code] || o.sales!==0 || o.t[0]>0; }).sort(function(a,b){ return String(a.code).localeCompare(String(b.code),'id',{numeric:true}) || String(a.name).localeCompare(String(b.name),'id'); });
+  }).sort(function(a,b){ return String(a.code).localeCompare(String(b.code),'id',{numeric:true}) || String(a.name).localeCompare(String(b.name),'id'); });
   const sum = function(list){
     return mk([0,1,2,3,4].map(function(i){ return list.reduce(function(a,r){ return a+r.t[i]; },0); }),
       list.reduce(function(a,r){ return a+r.sales; },0), list.reduce(function(a,r){ return a+r.oct; },0));
@@ -8497,10 +8497,19 @@ function openSamSum(){
   render();
 }
 function closeSamSum(){ state.samSumOpen = false; render(); }
+// Daftar toko di sheet TARGET SAMSUNG SUMMIT (Target_racing_desember.xlsx): tetap tampil walau target 0 (XLC, Galeri ISAT, Lottemart, Agres, toko baru).
+const SAM_SUMMIT_CODES = ['M091', 'E096', 'E038', 'E028', 'E037', 'E029', 'Q008', 'Q002', 'Q022', 'Q012', 'E113', 'G258', 'Q108', 'E137', 'E158', 'E164', 'E172', 'M068', 'E216', 'E215', 'E233', 'E312', 'E322', 'E281', 'E413', 'E408', 'E414', 'E381', 'E396', 'E453', 'E514', 'E465', 'E508', 'E593', 'E679', 'E663', 'E732', 'E678', 'E582', 'E875', 'E898', 'E923', 'E942', 'E960', 'E943', 'E616', 'E991', 'E992', 'E986', 'G493', 'F073', 'M219', 'M212', 'F134', 'F080', 'E047', 'E027', 'F284'];
+const SAM_SUMMIT_NEW = ['ERAFONE EXHIBITION JAKARTA PUSAT', 'XLC GRAND INDONESIA'];
+function samSumShow(s, t){
+  if (t>0) return true;
+  if (!racingStoreExcluded(s.site_desc)) return true; // toko Erafone/Urban Republic: semua tampil walau target 0
+  const k = String(s.site_desc||'').toUpperCase().replace(/\s+/g,' ').trim();
+  return SAM_SUMMIT_CODES.indexOf(sapCodeOf(s.site_desc))>=0 || SAM_SUMMIT_CODES.indexOf(s.site_code)>=0 || SAM_SUMMIT_NEW.indexOf(k)>=0;
+}
 function samSumTable(d, title, tOf, qMap){
   const lowStyle = 'background:rgba(255,122,92,.22);color:var(--red);';
   const gapTxt = function(g){ return g<0 ? '('+fmt(-g)+')' : fmt(g); };
-  const items = (d.stores||[]).map(function(s){ return {s:s, t:tOf(s), q:qMap[s.site_code]||0}; }).filter(function(x){ return x.t>0; })
+  const items = (d.stores||[]).map(function(s){ return {s:s, t:tOf(s), q:qMap[s.site_code]||0}; }).filter(function(x){ return samSumShow(x.s, x.t); }) // semua toko tampil, termasuk target 0 / belum ada target
     .sort(function(a,b){ return String(a.s.site_desc).localeCompare(String(b.s.site_desc),'id'); });
   if (!items.length) return '';
   items.forEach(function(x){ const pp = periodPct(x.t, x.q, d); x.tg = pp.target||0; x.ev = pp.compareValue||0; });
