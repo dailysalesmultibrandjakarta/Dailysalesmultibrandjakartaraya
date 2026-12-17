@@ -1997,7 +1997,6 @@ let state = {
   racingKey: null, // key item racing yang popup-nya terbuka (oppo/vivo/vivo3jt/indosat/xl/telkomsel/boltech)
   racingFrom: null, // kategori asal popup racing (utk tombol Rincian), null bila dari kartu brand
   samSchemeOpen: false, // popup Skema Insentif Samsung (Store + ERO) terbuka
-  samSchemeSl: true, // rekap per SL/JSL tampil (tombol − / +)
   samSchemeEro: false, // baris ERO disembunyikan secara default (tombol ERO untuk menampilkan)
   motoSchemeOpen: false, // popup Skema Racing Motorola (Device HOR-SL, Tablet SL, Tablet ERO) terbuka
   motoSchemeEro: false, // baris ERO Motorola disembunyikan secara default
@@ -2328,12 +2327,12 @@ function stockBatchDate(b){
 function readMasterWb(u8){
   let names = null;
   try{ names = XLSX.read(u8, {type:'array', bookSheets:true}).SheetNames; }catch(e){}
-  if (!names) return XLSX.read(u8, {type:'array'});
+  if (!names) return XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false});
   const stockName = names.find(n => n.trim().toLowerCase()==='stock') || names.find(n => /stock/i.test(n) && !/target/i.test(n));
-  if (!stockName) return XLSX.read(u8, {type:'array'});
-  const wb = XLSX.read(u8, {type:'array', sheets:names.filter(n => n!==stockName)});
+  if (!stockName) return XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false});
+  const wb = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, sheets:names.filter(n => n!==stockName)});
   try{
-    const sw = XLSX.read(u8, {type:'array', sheets:[stockName], dense:true});
+    const sw = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, sheets:[stockName], dense:true});
     wb.Sheets[stockName] = sw.Sheets[stockName];
     if (wb.SheetNames.indexOf(stockName)===-1) wb.SheetNames.push(stockName);
   }catch(e){ console.warn('Sheet Stock gagal dibaca:', e); try{ wb.__stockError = String(e && e.message || e); }catch(_){} }
@@ -2876,14 +2875,50 @@ function stockUpload(evt){
 window.addEventListener('load', autoLoadStock);
 /* ===== AUTO-LOAD: baca Master_Data_Area_Pak_Aris.xlsx dari folder yang sama (GitHub Pages) ===== */
 const AUTO_MASTER_FILE = 'Master_Data_Area_Pak_Aris.xlsx';
+/* Cache master data di browser: selama file di server belum berubah, login berikutnya tidak perlu unduh & baca Excel lagi. */
+async function masterVersion(){
+  try{
+    const r = await sbClient.storage.from(SB_BUCKET).list('', {search:AUTO_MASTER_FILE});
+    const f = !r.error && r.data && r.data.find(function(x){ return x.name===AUTO_MASTER_FILE; });
+    return f ? String(f.updated_at) : null;
+  }catch(e){ return null; }
+}
+function masterCache(mode, ver, wb){
+  return new Promise(function(done){
+    try{
+      const open = indexedDB.open('master-cache', 1);
+      open.onupgradeneeded = function(){ open.result.createObjectStore('wb'); };
+      open.onerror = function(){ done(null); };
+      open.onsuccess = function(){
+        const db = open.result;
+        try{
+          const tx = db.transaction('wb', mode==='put' ? 'readwrite' : 'readonly');
+          const st = tx.objectStore('wb');
+          const rq = mode==='put' ? st.put({ver:ver, wb:wb}, 'master') : st.get('master');
+          tx.oncomplete = function(){ db.close(); done(mode==='get' && rq.result && rq.result.ver===ver ? rq.result.wb : null); };
+          tx.onabort = tx.onerror = function(){ db.close(); done(null); };
+        }catch(e){ db.close(); done(null); }
+      };
+    }catch(e){ done(null); }
+  });
+}
 async function autoLoadMaster(){
   try{
-    const resp = await sbFetch(AUTO_MASTER_FILE);
-    if (!resp.ok) return;               // file tidak ada -> tetap bisa upload manual
-    const buf = await resp.arrayBuffer();
-    try{ busyShow('Membaca master data...'); }catch(e){}
-    await new Promise(function(r){ setTimeout(r, 80); }); // beri waktu browser (Safari/iPhone) menggambar halaman dulu sebelum parsing berat
-    const wb = readMasterWb(fixZip64Local(new Uint8Array(buf)));
+    await sbReady;
+    const ver = await masterVersion();           // tanggal file di server
+    let wb = ver ? await masterCache('get', ver) : null;
+    if (!wb){
+      const resp = await sbFetch(AUTO_MASTER_FILE);
+      if (!resp.ok) return;               // file tidak ada -> tetap bisa upload manual
+      const buf = await resp.arrayBuffer();
+      try{ busyShow('Membaca master data...'); }catch(e){}
+      await new Promise(function(r){ setTimeout(r, 80); }); // beri waktu browser (Safari/iPhone) menggambar halaman dulu sebelum parsing berat
+      wb = readMasterWb(fixZip64Local(new Uint8Array(buf)));
+      if (ver) await masterCache('put', ver, wb);
+    } else {
+      try{ busyShow('Memuat data tersimpan...'); }catch(e){}
+      await new Promise(function(r){ setTimeout(r, 80); });
+    }
     try{ payTryWb(wb, AUTO_MASTER_FILE, true); }catch(e){}
     const parsed = parseWorkbook(wb, AUTO_MASTER_FILE);
     state.rawFull = parsed;
@@ -7931,7 +7966,8 @@ function renderBrandStorePopup(d){
   const AS = (bk==='SAMSUNG' && samAOn()); // kolom tambahan Target Samsung A Series (unit) // kolom tambahan Target Samsung Summit (unit)
   const proj = isProjectionMode();
   const f = d.distinctDays>0 ? d.dim/d.distinctDays : 0;
-  const rows = stores.map(s=>{
+  const flagQty = SM ? samSumQty(d).qS : {};
+    const rows = stores.map(s=>{
     const a = agg[s.site_code];
     const ovKey = s.site_code+'|brand:'+bk;
     const hasOv = Object.prototype.hasOwnProperty.call(catStoreT, ovKey);
@@ -7939,7 +7975,7 @@ function renderBrandStorePopup(d){
     const pp = periodPct(monthly, a.omzet, d);
     return {code:s.site_code, name:s.site_desc, ovKey:ovKey, target:pp.target, monthlyT:monthly, hasTarget:pp.hasTarget, pct:pp.pct,
       qty:a.qty, omzet:a.omzet, estQty: proj? Math.round(a.qty*f) : a.qty, estVal:pp.compareValue,
-      sT: SM ? samSummitStoreT(s) : 0, sPP: SM ? periodPct(samSummitStoreT(s), a.qty, d) : null,
+      sT: SM ? samSummitStoreT(s) : 0, sPP: SM ? periodPct(samSummitStoreT(s), flagQty[s.site_desc]||0, d) : null,
       aPP: AS ? periodPct(samAStoreT(s), a.qtyA||0, d) : null};
   }).sort((a,b)=>String(a.name).localeCompare(String(b.name),'id'));
   const sum = k => rows.reduce((x,r)=>x+(r[k]||0),0);
@@ -8443,7 +8479,7 @@ function renderSamIncPopup(d){
     +'<div class="cat-detail-title"><span>🏁 Racing Samsung Participant &ndash; Tier 1&ndash;5 by Store</span><span style="display:flex;gap:6px;align-items:center;">'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
       +'<span class="x cap-hide" onclick="closeSamInc()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
-    +'<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn on">🏆 Racing S+Z</button><button class="pv-btn" onclick="openSamSum()">🎯 A Series</button><button class="pv-btn" onclick="openSamScheme()">💰 Skema Insentif</button></div>'
+    +'<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn" onclick="openSamScheme()">💰 Skema Insentif</button></div>'
     +info+nodata+tiles
     +'<h4>🏬 BY AREA &middot; LOB '+escapeHtml(SAM_INC.lob)+' &middot; '+escapeHtml(SAM_INC.areaLabel)+'</h4>'
     +'<div class="achv-table-wrap"><table>'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
@@ -8488,11 +8524,13 @@ function samSumTable(d, title, tOf, qMap){
   const foot = '<tfoot><tr><td></td><td class="cat-nm" style="font-weight:800;">TOTAL</td>'+cells(T.tg,T.q,T.ev,true)+'</tr></tfoot>';
   return '<h4>'+title+'</h4><div class="achv-table-wrap"><table>'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>';
 }
+function samFlagOf(r){ return r[2]==='Device' && normalizeBrandKey(r[3])==='SAMSUNG' && !!samSeriesOf(r); }
+function samFlagTotal(d){ return (d.filtered||[]).reduce(function(a,r){ return a+(samFlagOf(r) ? r[4] : 0); },0); }
 function samSumQty(d){
   const qS = {}, qA = {};
   (d.filtered||[]).forEach(function(r){
     if (r[2]!=='Device' || normalizeBrandKey(r[3])!=='SAMSUNG') return;
-    qS[r[1]] = (qS[r[1]]||0) + r[4];
+    if (samFlagOf(r)) qS[r[1]] = (qS[r[1]]||0) + r[4];
     if (samAOf(r)) qA[r[1]] = (qA[r[1]]||0) + r[4];
   });
   return {qS:qS, qA:qA};
@@ -8509,10 +8547,10 @@ function renderSamSumPopup(d){
   const hint = '<div class="cat-hint">Target bulanan diprorata mengikuti filter tanggal dashboard. Qty A Series = Samsung Device seri A (Galaxy A.., Tab tidak ikut). GAP = MTD &minus; Target; % = '+(isProjectionMode()?'EST':'aktual')+' &divide; Target.</div>';
   return '<div class="cat-overlay" onclick="if(event.target===this)closeSamSum()">'
     +'<div class="cat-detail" style="max-width:min(1300px,98vw);">'
-    +'<div class="cat-detail-title"><span>🎯 A Series &ndash; Racing Samsung by Store</span><span style="display:flex;gap:6px;align-items:center;">'
+    +'<div class="cat-detail-title"><span>🏁 RACING SAMSUNG</span><span style="display:flex;gap:6px;align-items:center;">'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
       +'<span class="x cap-hide" onclick="closeSamSum()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
-    +'<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn" onclick="openSamInc()">🏆 Racing S+Z</button><button class="pv-btn on">🎯 A Series</button><button class="pv-btn" onclick="openSamScheme()">💰 Skema Insentif</button></div>'
+    +'<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn" onclick="openSamScheme()">💰 Skema Insentif</button></div>'
     +hint+(t2 ? t2 : '<div class="cat-hint">Belum ada target A Series di sheet Target Racing.</div>')
   +'</div></div>';
 }
@@ -8533,9 +8571,9 @@ const SAM_SCHEME = {
     {k:'zfold8u',label:'Galaxy Z Fold8 Ultra',re:/Z[\s-]*FOLD[\s-]*8[\s-]*ULTRA/,                      sl:25000, tsh:10000, lob:5000, min:3},
     {k:'s26fe', label:'Galaxy S26 FE',       re:/GALAXY[\s-]*S26[\s-]*FE/,                             sl:15000, tsh:10000, lob:5000, min:3},
     {k:'a08',   label:'Galaxy A08',          re:/GALAXY[\s-]*A08/,                                     sl:15000, tsh:10000, lob:5000, min:3},
-    {k:'a17',   label:'Galaxy A17 5G',       re:/GALAXY[\s-]*A17/,                                     sl:15000, tsh:10000, lob:5000, min:3},
-    {k:'a27',   label:'Galaxy A27 5G',       re:/GALAXY[\s-]*A27/,                                     sl:15000, tsh:10000, lob:5000, min:3},
-    {k:'a57',   label:'Galaxy A57 5G',       re:/GALAXY[\s-]*A57/,                                     sl:15000, tsh:10000, lob:5000, min:5}
+    {k:'a17',   label:'Galaxy A17 5G',       re:/GALAXY[\s-]*A17[\s-]*5G/,                                     sl:15000, tsh:10000, lob:5000, min:3},
+    {k:'a27',   label:'Galaxy A27 5G',       re:/GALAXY[\s-]*A27[\s-]*5G/,                                     sl:15000, tsh:10000, lob:5000, min:3},
+    {k:'a57',   label:'Galaxy A57 5G',       re:/GALAXY[\s-]*A57[\s-]*5G/,                                     sl:15000, tsh:10000, lob:5000, min:5}
   ]
 };
 // Peserta skema: channel Multibrand = Erafone (termasuk Megastore Central Park/Petamburan & PDA.COM by Erafone) + Urban Republic. XLC/Galeri ISAT (Operator), Erablue, JB/Lottemart dll tidak ikut.
@@ -8557,7 +8595,6 @@ function openSamScheme(){
   render();
 }
 function closeSamScheme(){ state.samSchemeOpen = false; render(); }
-function toggleSamSchemeSl(){ state.samSchemeSl = !state.samSchemeSl; render(); }
 function toggleSamSchemeEro(){ state.samSchemeEro = !state.samSchemeEro; render(); }
 // Keterangan periode skema (Samsung & Motorola): rentang data berjalan + hari ke-N dari total hari periode + sisa hari
 function schemeInfoChips(start, end){
@@ -8607,10 +8644,7 @@ function samSchemeCompute(d){
     list.forEach(function(c){ T.forEach(function(t){ qm[t.k] = (qm[t.k]||0)+(c.q[t.k]||0); }); inc.sl+=c.inc.sl; inc.tsh+=c.inc.tsh; inc.lob+=c.inc.lob; });
     return {q:qm, inc:inc, ok:{}};
   };
-  const slm = {};
-  rows.forEach(function(r){ const n = r.sl || '(Belum ada SL di list)'; (slm[n] = slm[n] || {name:n, rows:[]}).rows.push(r); });
-  const sls = Object.keys(slm).map(function(k){ const g = slm[k]; g.tot = sum(g.rows); return g; }).sort(function(a,b){ return b.tot.inc.sl-a.tot.inc.sl || String(a.name).localeCompare(String(b.name),'id'); });
-  return {rows:rows, tot:sum(rows), sum:sum, sls:sls, start:start, end:end};
+  return {rows:rows, tot:sum(rows), sum:sum, start:start, end:end};
 }
 function renderSamSchemePopup(d){
   if (!state.samSchemeOpen) return '';
@@ -8644,27 +8678,17 @@ function renderSamSchemePopup(d){
     +'<tr>'+T.map(function(t){ return '<th style="font-size:10.5px;">'+escapeHtml(t.label)+'<br><span style="font-weight:600;opacity:.8;">min '+t.min+'</span></th>'; }).join('')+'<th>SL/JSL</th><th>TSH</th><th>LOB</th></tr></thead>';
   const table = c.rows.length ? '<div class="pivot-wrap"><table class="pivot-tbl">'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
     : '<div class="cat-hint">Belum ada penjualan tipe skema insentif Samsung pada periode ini.</div>';
-  const slHead = '<thead><tr><th style="text-align:left;">SL / JSL</th><th>Jml Toko</th><th style="text-align:left;">Toko yang mencapai minimal (tipe tercapai)</th><th>Insentif SL/JSL (Rp)</th></tr></thead>';
-  const slBody = c.sls.map(function(g){
-    const det = g.rows.filter(function(r){ return r.inc.sl>0; }).map(function(r){
-      const ach = T.filter(function(t){ return r.ok[t.k]; }).map(function(t){ return t.label.replace('Galaxy ','')+' '+r.q[t.k]; }).join(', ');
-      return escapeHtml(r.code+' '+r.name)+' <span style="color:var(--muted);">('+escapeHtml(ach)+')</span> = '+fmt(r.inc.sl);
-    }).join('<br>');
-    return '<tr><td style="text-align:left;font-weight:700;white-space:nowrap;vertical-align:top;">'+escapeHtml(g.name)+'</td><td style="vertical-align:top;">'+g.rows.length+'</td><td style="text-align:left;font-size:11px;">'+(det||'<span style="color:var(--muted);">Belum ada toko yang mencapai minimal</span>')+'</td><td style="font-weight:800;vertical-align:top;">'+rp(g.tot.inc.sl)+'</td></tr>';
-  }).join('');
-  const slOpen = state.samSchemeSl!==false;
-  const slTbl = '<h4 style="margin-top:14px;display:flex;align-items:center;gap:8px;">👤 Rekap Insentif per SL / JSL <button class="pv-btn cap-hide" style="min-width:28px;font-weight:900;" onclick="toggleSamSchemeSl()" title="'+(slOpen?'Sembunyikan':'Tampilkan')+' rekap SL/JSL">'+(slOpen?'&minus;':'+')+'</button></h4>'+(!slOpen ? '' : '<div class="pivot-wrap"><table class="pivot-tbl">'+slHead+'<tbody>'+slBody+'</tbody><tfoot><tr class="pv-total"><td style="text-align:left;">Total</td><td>'+c.rows.length+'</td><td></td><td>'+rp(c.tot.inc.sl)+'</td></tr></tfoot></table></div>');
   const scheme = '<h4 style="margin-top:14px;">📋 Nominal Insentif / unit</h4><div class="pivot-wrap"><table class="pivot-tbl"><thead><tr><th style="text-align:left;">Type</th><th>untuk SL/JSL</th><th>untuk TSH</th><th>untuk LOB</th><th>Minimal Qty SO per store</th></tr></thead><tbody>'
     +T.map(function(t){ return '<tr><td style="text-align:left;">'+escapeHtml(t.label)+'</td><td>'+fmt(t.sl)+'</td><td>'+fmt(t.tsh)+'</td><td>'+fmt(t.lob)+'</td><td>'+t.min+' unit</td></tr>'; }).join('')
     +'</tbody></table></div>';
-  const tabs = '<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn" onclick="openSamInc()">🏆 Racing S+Z</button><button class="pv-btn" onclick="openSamSum()">🎯 A Series</button><button class="pv-btn on">💰 Skema Insentif</button></div>';
+  const tabs = '<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn on">💰 Skema Insentif</button></div>';
   const ctl = '<div class="pv-ctl"><span class="lbl">ERO:</span><button class="pv-btn'+(showEro?' on':'')+'" onclick="toggleSamSchemeEro()">'+(showEro?'Tampil':'Sembunyi')+'</button>'
     +schemeInfoChips(c.start, c.end)+'</div>';
-  const note = '*Operation Incentive Erajaya December 2026 &ndash; Samsung. Peserta insentif: LOB, TSH, SL/JSL. Periode: Desember 2026 (1&ndash;31 Desember). Peserta toko: Erafone + Urban Republic saja (XLC/Galeri ISAT, Erablue, JB/Lottemart tidak ikut). Syarat: qty sell out per <b>model</b> per <b>store</b> &ge; Minimum Target Erafone model tsb selama periode (sel hijau = tercapai, merah = belum). Bila tercapai, seluruh unit model itu di store tsb &times; nominal reward per unit (contoh: 8 unit Galaxy A57 5G &times; Rp15.000 = Rp120.000 untuk SL/JSL); bila tidak = Rp0. Insentif dihitung per store lalu dijumlahkan per area/TSH dan Grand Total (LOB); untuk SL/JSL dijumlahkan per nama SL yang memegang toko tsb (daftar SL dari file STO Update), tiap toko tetap dinilai sendiri-sendiri. Baris ERO hanya rincian kontribusi qty. Aktual dihitung dari Master Data pada periode di atas, tidak terpengaruh filter tanggal dashboard.';
+  const note = '*Operation Incentive Erajaya December 2026 &ndash; Samsung. Peserta insentif: LOB, TSH, SL/JSL. Periode: Desember 2026 (1&ndash;31 Desember). Peserta toko: Erafone + Urban Republic saja (XLC/Galeri ISAT, Erablue, JB/Lottemart tidak ikut). Syarat: qty sell out per <b>model</b> per <b>store</b> &ge; Minimum Target Erafone model tsb selama periode (sel hijau = tercapai, merah = belum). Bila tercapai, seluruh unit model itu di store tsb &times; nominal reward per unit (contoh: 8 unit Galaxy A57 5G &times; Rp15.000 = Rp120.000 untuk SL/JSL); bila tidak = Rp0. Insentif dihitung per store lalu dijumlahkan per area/TSH dan Grand Total (LOB); Tipe Galaxy A17/A27/A57 yang masuk skema hanya versi 5G (A17 4G dan varian lain tidak dihitung). Baris ERO hanya rincian kontribusi qty. Aktual dihitung dari Master Data pada periode di atas, tidak terpengaruh filter tanggal dashboard.';
   return '<div class="cat-overlay" onclick="if(event.target===this)closeSamScheme()">'
     +'<div class="cat-detail" style="max-width:min(1400px,98vw);">'
     +'<div class="cat-detail-title"><span>💰 Skema Insentif Samsung &ndash; Store'+(showEro?' + ERO':'')+'</span><span style="display:flex;gap:6px;align-items:center;"><span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span><span class="x cap-hide" onclick="closeSamScheme()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
-    +tabs+ctl+table+slTbl+scheme+'<div class="cat-note">'+note+'</div>'
+    +tabs+ctl+table+scheme+'<div class="cat-note">'+note+'</div>'
   +'</div></div>';
 }
 /* ============ SKEMA RACING MOTOROLA (Device HOR-SL, Tablet Store Leader, Tablet ERO) ============
@@ -8881,7 +8905,7 @@ function renderMotoSchemePopup(d){
    Tidak ada slide baru: tombol "Racing" ada di kartu brand (OMZET PER BRAND), dan di popup rincian
    kategori Operator & Repair Contract (Boltech) pada slide OMZET PER KATEGORI. */
 const RACING_ITEMS = [
-  {key:'oppo', label:'Oppo', group:'brand', cat:'Device', brand:'OPPO'},
+  {key:'m_OPPO_RENO17', label:'Oppo Reno 17', group:'brand', cat:'Device', brand:'OPPO', model:/RENO[\s\-_.]*17(?!\d)/i, isModel:true},
   {key:'vivo', label:'Vivo', group:'brand', cat:'Device', brand:'VIVO'},
   {key:'vivo3jt', label:'Vivo 3Juta+', group:'brand', cat:'Device', brand:'VIVO', minVal:2999999}, // hanya transaksi Vivo dengan value > 2.999.999
   {key:'indosat', label:'Indosat', group:'operator', cat:'Operator'},
@@ -8923,7 +8947,7 @@ function racingStoreTarget(name, code){
   return k ? rc.stores[k] : {};
 }
 function racingScopeWord(item){ return (item && item.allCats) ? 'seluruh produk (iPhone, iPad, MacBook, Apple Watch, AirPods & Apple Accs Original) brand ' : 'Device brand '; }
-function racingBrandKey(bk){ bk = normalizeBrandKey(bk); return !bk ? null : (bk==='OPPO' ? 'oppo' : (bk==='VIVO' ? 'vivo' : 'b_'+bk)); }
+function racingBrandKey(bk){ bk = normalizeBrandKey(bk); return !bk ? null : (bk==='OPPO' ? 'm_OPPO_RENO17' : (bk==='VIVO' ? 'vivo' : 'b_'+bk)); }
 function racingGetItem(key){
   const fixed = RACING_ITEMS.find(x=>x.key===key);
   if (fixed) return fixed;
@@ -8960,13 +8984,19 @@ function racingAutoModel(name, s){
   }
   return key;
 }
+function racingReno17Key(){
+  const key = 'm_OPPO_RENO17';
+  if (!RACING_ITEMS.some(function(x){ return x.key===key; })) RACING_ITEMS.push({key:key, label:'Oppo Reno 17', group:'brand', cat:'Device', brand:'OPPO', model:/RENO[\s\-_.]*17(?!\d)/i, auto:true});
+  return key;
+}
 function racingKeyFromName(name){
   const s = String(name==null?'':name).trim().toLowerCase();
   if (!s) return null;
   if (/v80\s*-?\s*lite/.test(s)) return null; // racing Vivo V80 Lite dihapus (tombol/tab tidak ditampilkan; tidak dibuat otomatis)
+  if (/reno\s*-?\s*17(?!\d)/.test(s)) return racingReno17Key();
   if (/a7\s*-?\s*pro/.test(s)) return null; // racing Oppo A7 Pro dihilangkan (tombol & tab tidak ditampilkan; juga tidak dibuat otomatis)
   if (!/(3\s*(juta|jt)|3[.,]?000[.,]?000|2[.,]?999[.,]?999)/.test(s)){ const am = racingAutoModel(name, s); if (am) return am; } // brand + seri baru (mis. Vivo V80 Lite) -> item racing otomatis
-  if (s.indexOf('oppo')>=0) return 'oppo';
+  if (s.indexOf('oppo')>=0) return null; // racing Oppo lama dihapus, hanya Reno 17
   if (s.indexOf('vivo')>=0) return /(3\s*(juta|jt)|3[.,]?000[.,]?000|2[.,]?999[.,]?999)/.test(s) ? 'vivo3jt' : 'vivo';
   if (s.indexOf('indosat')>=0) return 'indosat';
   if (s==='xl' || s.indexOf('xl ')===0 || s.indexOf('axiata')>=0) return 'xl';
@@ -9001,7 +9031,7 @@ function racingBrandVal(r){ return (r[8]!==undefined && r[8]!==null && isFinite(
 function racingMatch(item, r){ // r = [tanggal, toko, kategori, brand, qty, omzet, sales, tipe]
   if (r[2]!==item.cat && !item.allCats) return false;
   if (item.key==='oppo') return normalizeBrandKey(r[3])==='OPPO';
-  if (item.auto) return normalizeBrandKey(r[3])===item.brand && item.model.test(String(r[7]==null?'':r[7])); // racing model otomatis (mis. Vivo V80 Lite): semua varian warna/memori, baris PO ikut dihitung
+  if ((item.auto||item.isModel)) return normalizeBrandKey(r[3])===item.brand && item.model.test(String(r[7]==null?'':r[7])); // racing model otomatis (mis. Vivo V80 Lite): semua varian warna/memori, baris PO ikut dihitung
   if (item.key==='vivo') return normalizeBrandKey(r[3])==='VIVO' && !r[10]; // baris PO (Ket PO = PO) tidak dihitung, sama dengan laporan
   if (item.key==='vivo3jt') return normalizeBrandKey(r[3])==='VIVO' && !r[10] && Math.abs(r[5])>item.minVal; // Vivo 3Juta+: batas value TANPA pajak (exc_tax) di atas 2.999.999, sama dengan laporan (tidak diubah)
   if (item.key==='indosat') return racingOpProv(r)==='Indosat' && indosatRacingOk(r[7]); // Racing Indosat: hanya artikel berawalan "INDOSAT-PLATINUM" , "IM3 PLATINUM" atau "ESIM-INDOSAT-PLATINUM" (eSIM Platinum ikut dihitung); eSIM, Platinum Plus & Nomor Baru/prepaid tidak dihitung. Value = kolom price per baris.
@@ -9013,6 +9043,19 @@ function racingMatch(item, r){ // r = [tanggal, toko, kategori, brand, qty, omze
   return true; // boltech = seluruh kategori Repair Contract
 }
 // Parse sheet "Target Racing": blok PERIODE RACING + blok TARGET RACING PER TOKO (VALUE & QTY).
+const RACING_BARU = {"ERAFONE SABANG JAKPUS":[0,6,7],"ERAFONE RUKO PERCETAKAN NEGARA":[0,10,5],"ERAFONE RUKO SUMUR BATU":[0,11,6],"ERAFONE MENARA JAKARTA":[0,3,4],"ERAFONE GREEN PRAMUKA SQUARE":[0,9,16],"ERAFONE MALL ATRIUM SENEN":[0,7,3],"ERAFONE & MORE RAWASARI":[0,11,3],"ERAFONE MB SAMANHUDI":[0,3,4],"ERAFONE GARUDA KEMAYORAN":[0,3,2],"ERAFONE 1 ITC CEMPAKA MAS":[0,11,3],"ERAFONE & MORE RUKO KAMAL CENGKAREN":[0,7,1],"ERAFONE 2.5 KAPUK CENGKARENG":[0,7,4],"ERAFONE DAAN MOGOT MALL":[0,11,9],"ERAFONE GREEN SEDAYU MALL":[0,11,12],"ERAFONE KRESEK KOSAMBI":[0,4,2],"ERAFONE MB MENCENG RAYA":[0,4,2],"ERAFONE RUKO DURI KOSAMBI":[0,3,1],"ERAFONE RUKO PETA BARAT JAKBAR":[0,3,0],"ERAFONE RUKO TAMAN SURYA JAKBAR":[0,7,5],"ERAFONE & MORE PURI INDAH MALL 2":[0,11,15],"ERAFONE LIPPO MALL PURI":[0,11,22],"ERAFONE MAL PURI INDAH":[0,11,23],"ERAFONE MB JOGLO RAYA":[0,2,0],"ERAFONE MB KEMBANGAN UTARA":[0,4,0],"ERAFONE MB POS PENGUMBEN":[0,4,2],"ERAFONE MERUYA SELATAN":[0,7,3],"ERAFONE RUKO KEBAYORAN LAMA":[0,3,5],"ERAFONE RUKO MERUYA":[0,3,4],"ERAFONE RUKO SRENGSENG":[0,4,1],"GERAI ISAT OOREDOO LIPPO MALL PURI":[0,4,0],"PDA.COM BY ERAFONE PURI INDAH MALL":[0,0,11],"XLC MAL PURI INDAH":[0,3,4],"ERAFONE 2.5 KEMANGGISAN UTAMA RAYA":[0,3,1],"ERAFONE JEMBATAN LIMA":[0,7,0],"ERAFONE MAL CIPUTRA JAKARTA":[0,11,5],"ERAFONE MAL TAMAN ANGGREK":[0,11,22],"ERAFONE MALL CIPUTRA 2.5 JAKARTA":[0,11,9],"ERAFONE MB JALAN PANJANG":[0,0,5],"ERAFONE MB JEMBATAN BESI":[0,4,0],"ERAFONE MB TAMAN RATU":[0,4,2],"ERAFONE RUKO KEBON JERUK BINUS":[0,10,4],"ERAFONE RUKO KEDOYA":[0,4,2],"ERAFONE RUKO MANGGA BESAR":[0,7,3],"MEGASTORE CENTRAL PARK 3.0":[0,11,26],"ERAFONE & MORE RUKO ITC ROXY MAS":[0,10,5],"ERAFONE 2 ITC ROXY MAS":[0,4,0],"ERAFONE AGORA MALL":[0,0,5],"ERAFONE GRAND INDONESIA":[0,10,21],"ERAFONE LIPPO ICON GAJAH MADA":[0,6,15],"ERAFONE MB BENDUNGAN HILIR":[0,4,3],"ERAFONE SENAYAN CITY 3.0":[0,10,13]}; // [value Reno 17, qty Reno 17, qty Summit Flagship] per toko
+function applyRacingBaru(out){
+  const P = out.periods, names = Object.keys(RACING_BARU);
+  if (!P.m_OPPO_RENO17){
+    P.m_OPPO_RENO17 = {start:'2026-12-23', end:'2027-01-22'};
+    names.forEach(function(n){ const t = RACING_BARU[n]; if (!t[0] && !t[1]) return; const k = canonStoreName(n); (out.stores[k] = out.stores[k] || {}).m_OPPO_RENO17 = {v:t[0], q:t[1]}; });
+  }
+  if (!Object.keys(out.samSummit.stores).length){
+    P.b_SAMSUNG = {start:'2026-12-01', end:'2026-12-31'};
+    names.forEach(function(n){ if (RACING_BARU[n][2]) out.samSummit.stores[canonStoreName(n)] = RACING_BARU[n][2]; });
+  }
+  return out;
+}
 function parseRacingSheet(trows){
   for (let i=RACING_ITEMS.length-1;i>=0;i--){ if (RACING_ITEMS[i].auto) RACING_ITEMS.splice(i,1); } // item model otomatis dibangun ulang dari sheet setiap kali file di-upload
   const out = {periods:{}, area:{}, stores:{}, notes:{}, samTier:{stores:{}, estDays:null}, samSummit:{stores:{}, area:0}, samA:{stores:{}, area:0}};
@@ -9114,7 +9157,7 @@ function parseRacingSheet(trows){
   trows.forEach(row=>{ // HARI ESTIMASI racing Samsung (pembagi proyeksi)
     if (row && norm(row[0]).indexOf('HARI ESTIMASI')===0){ const n = Number(row[1]); if (isFinite(n) && n>0) out.samTier.estDays = n; }
   });
-  return out;
+  return applyRacingBaru(out);
 }
 /* ============ TARGET SAMSUNG SUMMIT (unit per toko) ============
    Sumber: sheet "Target Racing" kolom bertajuk "Target Samsung Summit" (sub-header "Summit Dev Target"), satu angka unit per toko.
@@ -9130,14 +9173,14 @@ function samSummitStoreT(s){
 function samSummitMonthly(d){ return (d.stores||[]).reduce(function(a,s){ return a+samSummitStoreT(s); },0); } // total target bulanan toko yang sedang ditampilkan
 function samSummitCardRows(row, d){
   if (!samSummitOn()) return '';
-  const pp = periodPct(samSummitMonthly(d), (row&&row.qty)||0, d);
+  const pp = periodPct(samSummitMonthly(d), samFlagTotal(d), d);
   if (!pp.hasTarget) return '';
-  return '<div class="mini-row" title="Target Samsung Summit (unit) dibandingkan dengan Qty Samsung terjual"><span class="k">Target Summit</span><span class="v hl">'+fmt(pp.target)+' unit</span></div>'
-    +'<div class="mini-row" title="Qty Samsung '+(isProjectionMode()?'(estimasi)':'(aktual)')+' &divide; Target Summit"><span class="k">% Summit</span><span class="v" style="font-weight:800;color:'+(pp.pct>=100?'var(--green)':'var(--red)')+';">'+fmtPct(pp.pct)+'</span></div>';
+  return '<div class="mini-row" title="Target Samsung Summit (unit) dibandingkan dengan Qty Samsung Flagship terjual"><span class="k">Target Summit</span><span class="v hl">'+fmt(pp.target)+' unit</span></div>'
+    +'<div class="mini-row" title="Qty Samsung Flagship '+(isProjectionMode()?'(estimasi)':'(aktual)')+' &divide; Target Summit"><span class="k">% Summit</span><span class="v" style="font-weight:800;color:'+(pp.pct>=100?'var(--green)':'var(--red)')+';">'+fmtPct(pp.pct)+'</span></div>';
 }
 function samSummitTableRow(d, sisa, pill, gapCell, dsCell){
   if (!samSummitOn()) return '';
-  const r0 = (d.byBrand && d.byBrand['SAMSUNG']) || {qty:0};
+  const r0 = {qty:samFlagTotal(d)};
   const pp = periodPct(samSummitMonthly(d), r0.qty||0, d);
   if (!pp.hasTarget) return '';
   const gap = (r0.qty||0) - pp.target;
@@ -9188,7 +9231,7 @@ function racingCompute(key, d){
   const elapsed = sameAsStore ? d.distinctDays : (asOf<start ? 0 : calendarDaysInclusive(start, asOf));
   const remain = Math.max(0, totalDays-elapsed);
   const factor = sameAsStore ? (isProjectionMode() && d.distinctDays>0 ? d.dim/d.distinctDays : 1) : ((hasPeriod && elapsed>0) ? totalDays/elapsed : 0);
-  const stores = (d.stores||[]).filter(s=>!racingStoreExcludedFor(item, s.site_desc) || ((item.key==='vivo' || item.key==='vivo3jt' || item.auto) && (function(){ const t = racingStoreTarget(s.site_desc, s.site_code)[key] || {}; return (t.q>0 || t.pu>0); })())).sort((a,b)=>String(a.site_desc).localeCompare(String(b.site_desc),'id')); // Racing brand, Operator & Boltech: toko channel Erablue/Operator/JB tidak ikut racing (di-take out)
+  const stores = (d.stores||[]).filter(s=>!racingStoreExcludedFor(item, s.site_desc) || ((item.key==='vivo' || item.key==='vivo3jt' || (item.auto||item.isModel)) && (function(){ const t = racingStoreTarget(s.site_desc, s.site_code)[key] || {}; return (t.q>0 || t.pu>0); })())).sort((a,b)=>String(a.site_desc).localeCompare(String(b.site_desc),'id')); // Racing brand, Operator & Boltech: toko channel Erablue/Operator/JB tidak ikut racing (di-take out)
   const byCode = {}; const agg = {};
   stores.forEach(s=>{ byCode[s.site_code]=s; byCode[s.site_desc]=s; agg[s.site_code]={v:0,q:0}; });
   const srcRecs = sameAsStore ? (d.filtered||[]) : (raw.records||[]);
@@ -9320,7 +9363,7 @@ function racingBrandTable(d, c){
   }
   // Racing model otomatis (mis. Vivo V80 Lite): kolom tambahan TARGET PICK UP bila sheet memuat "...Pick Up Target"
   const puMap = {}; let puOn = false;
-  if (item.auto){
+  if ((item.auto||item.isModel)){
     const rcAll = (raw && raw.racing) || {stores:{}};
     c.rows.forEach(function(r){ const t = (rcAll.stores[r.name] || rcAll.stores[r.code] || {})[item.key] || {}; puMap[r.code] = t.pu||0; if (t.pu>0) puOn = true; });
     if (puOn){
@@ -9653,8 +9696,8 @@ function renderRacingPopup(d, optKey, opts){
   if (!c) return '';
   const item = c.item;
   const tabs = item.dynamic ? [] : RACING_ITEMS.filter(x=>x.group===item.group && (item.group!=='brand' || x.brand===item.brand)); // tab racing brand hanya yang sesuai brand-nya (Oppo: Oppo saja; Vivo: Vivo + Vivo 3Juta+)
-  let samUnits = ''; if (item.key==='b_SAMSUNG'){ try { const sc = samIncCompute(d); if (sc) samUnits = ' &middot; '+fmt(sc.tot.sales)+' unit'; } catch(e){} }
-  const samTabs = item.key==='b_SAMSUNG' ? '<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn on">🏁 Target Summit</button><button class="pv-btn" onclick="openSamInc()">🏆 Racing S+Z</button><button class="pv-btn" onclick="openSamSum()">🎯 A Series</button><button class="pv-btn" onclick="openSamScheme()">💰 Skema Insentif</button></div>' : '';
+  let samUnits = ''; if (false){ try { const sc = samIncCompute(d); if (sc) samUnits = ' &middot; '+fmt(sc.tot.sales)+' unit'; } catch(e){} }
+  const samTabs = item.key==='b_SAMSUNG' ? '<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn on">🏁 Target Summit</button><button class="pv-btn" onclick="openSamScheme()">💰 Skema Insentif</button></div>' : '';
   const motoTabs = item.key==='b_MOTOROLA' ? '<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn on">\uD83C\uDFC1 Racing</button><button class="pv-btn" onclick="openMotoScheme()">\uD83D\uDCB0 Skema Racing</button></div>' : '';
   const tabsHtml = samTabs + motoTabs + (tabs.length>1 ? '<div class="pv-ctl" style="margin:4px 0 8px;">'+tabs.map(t=>'<button class="pv-btn'+(t.key===key?' on':'')+'" onclick="'+(opts.tabFn||'setRacingTab')+'(\''+t.key+'\')">'+escapeHtml(t.label)+'</button>').join('')+'</div>' : '');
   const chip = (txt, color) => '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:'+(color||'var(--green)')+';">'+txt+'</span>';
@@ -9731,7 +9774,7 @@ function renderRacingPopup(d, optKey, opts){
   if (opts.embed) return inner;
   return '<div class="cat-overlay" onclick="if(event.target===this)closeRacing()">'
     +'<div class="cat-detail" style="max-width:min(1300px,98vw);">'
-    +'<div class="cat-detail-title"><span>🏁 Pencapaian Racing '+escapeHtml(item.label)+' &ndash; by Store</span><span style="display:flex;gap:6px;align-items:center;">'
+    +'<div class="cat-detail-title"><span>🏁 '+(item.key==='b_SAMSUNG' ? 'RACING SAMSUNG' : 'Pencapaian Racing '+escapeHtml(item.label)+' &ndash; by Store')+'</span><span style="display:flex;gap:6px;align-items:center;">'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
       +back
       +'<span class="x cap-hide" onclick="closeRacing()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
