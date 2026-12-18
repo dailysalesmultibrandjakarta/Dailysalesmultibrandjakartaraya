@@ -1016,7 +1016,7 @@ async function sbFetch(name){
   try{ Object.keys(localStorage).forEach(function(k){ if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k); }); }catch(e){}
   sbClient = window.supabase.createClient(SB_URL, SB_KEY, {auth:{persistSession:false}});
   /* ===== LOGOUT OTOMATIS bila tidak dipakai ===== */
-  const IDLE_MS = 5 * 60 * 1000;          // 5 menit
+  const IDLE_MS = 30 * 60 * 1000;         // 30 menit
   const IDLE_KEY = 'sb_last_activity';
   let mem = 0, active = false, leaving = false;
   function lastSeen(){ try{ return Number(localStorage.getItem(IDLE_KEY)) || mem; }catch(e){ return mem; } }
@@ -1034,7 +1034,7 @@ async function sbFetch(name){
   setInterval(check, 5000);
   document.addEventListener('visibilitychange', check);
   window.addEventListener('pageshow', check);
-  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 5 menit tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
+  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 30 menit tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
   function open(session){
     touch(); active = true;
     sbIsAdmin = !!(session.user.app_metadata && session.user.app_metadata.role === 'admin');
