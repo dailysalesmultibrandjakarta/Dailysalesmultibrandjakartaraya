@@ -2288,11 +2288,12 @@ function parseStockWs(ws){
   if (hi===-1) return null;
   const cP = nm.indexOf('plant'), cA = nm.indexOf('article'), cD = nm.indexOf('article description'),
         cB = nm.indexOf('brand name')!==-1 ? nm.indexOf('brand name') : nm.indexOf('brand'),
-        cQ = nm.indexOf('quantity')!==-1 ? nm.indexOf('quantity') : nm.indexOf('qty'), cBt = nm.indexOf('batch');
+        cQ = nm.indexOf('quantity')!==-1 ? nm.indexOf('quantity') : nm.indexOf('qty'), cBt = nm.indexOf('batch'),
+        cSN = (function(){ const ks=['sn fisik','imei','no imei','no. imei','serial number','serial no','serial','sn']; for (let i=0;i<ks.length;i++){ const x = nm.indexOf(ks[i]); if (x!==-1) return x; } return nm.findIndex(function(n){ return /imei|serial|sn fisik/.test(n); }); })();
   let cT = nm.findIndex(n => /tanggal|^date|update/.test(n));
   if (cT===-1 && !nm[7]) cT = 7; // format lama: tanggal stok di sel H2 tanpa judul kolom
   const agg = {}, order = [], ag = {}, agOrder = [];
-  stockIterCells(ws, hi+1, [cP, cA, cD, cB, cQ, cBt], function(vP, vA, vD, vB, vQ, vBt){
+  stockIterCells(ws, hi+1, [cP, cA, cD, cB, cQ, cBt, cSN], function(vP, vA, vD, vB, vQ, vBt, vSN){
     if (vP==null || vA==null) return;
     const pl = String(vP).trim(), ar = normArticle(vA); if (!pl || !ar) return;
     const q = cQ!==-1 ? (Number(vQ)||0) : 1; if (!q) return;
@@ -2302,8 +2303,9 @@ function parseStockWs(ws){
     g[4] += q;
     if (cBt!==-1){
       const bd = stockBatchDate(vBt), ak = k+'|'+bd; let h = ag[ak];
-      if (!h){ h = ag[ak] = [pl, ar, bd, 0]; agOrder.push(ak); }
+      if (!h){ h = ag[ak] = [pl, ar, bd, 0, []]; agOrder.push(ak); }
       h[3] += q;
+      if (vSN!=null){ const sv = String(vSN).trim(); if (sv) h[4].push(sv); }
     }
   });
   let sdate = '', stime = '';
@@ -5817,7 +5819,7 @@ function computeDerived(){
   // Riwayat Bulanan = total seluruh area (Pak Aris). MoM/YoY dihitung saat 'Semua Area'; bila satu area dipilih, histori tidak bisa dipakai (belum per area).
   // Saat Area/Channel dipilih, Riwayat Bulanan (total seluruh cabang) tidak dipakai; MoM/YoY dihitung dari transaksi
   // Master Data yang sudah tersaring (allRecords = view Area/Channel). Bila bulan pembandingnya tidak ada transaksinya -> '-'.
-  const trend = (state.selectedArea || chainFilterOn() || storeSetOn()) ? computeMonthlyTrend(Object.assign({}, raw, {monthlyHistory: []}), allRecords) : computeMonthlyTrend(raw, allRecords);
+  const trend = (state.selectedArea || chainFilterOn() || storeSetOn() || state.selectedStore) ? computeMonthlyTrend(Object.assign({}, raw, {monthlyHistory: []}), (state.selectedStore ? allRecords.filter(r=>r[1]===state.selectedStore) : allRecords), allRecords) : computeMonthlyTrend(raw, allRecords);
 
   /* ---- Growth vs bulan lalu per Kategori & per Brand (Device) ----
      Mode Bulanan (EST): EST bulan ini dibandingkan dengan TOTAL penuh bulan lalu (sama dengan MoM di KPI).
@@ -5862,7 +5864,7 @@ function computeDerived(){
    Histori bulan-bulan lalu diambil dari sheet "Riwayat Bulanan".
    Bulan berjalan (bulan terakhir yang ada transaksinya di Master Data) dihitung live
    dari seluruh transaksi bulan itu, lalu digabung dengan histori untuk perbandingan. */
-function computeMonthlyTrend(raw, allRecords){
+function computeMonthlyTrend(raw, allRecords, daysRecs){
   if (!raw || allRecords.length===0) return null;
   const history = raw.monthlyHistory || [];
 
@@ -5874,7 +5876,8 @@ function computeMonthlyTrend(raw, allRecords){
   const curRecs = allRecords.filter(r=> r[0].slice(0,7)===curKey);
   if (curRecs.length===0) return null;
   const curMtd = curRecs.reduce((a,r)=>a+r[5],0);
-  const curDays = new Set(curRecs.map(r=>r[0])).size || 1;
+  // Pembagi hari EST = hari transaksi seluruh cabang di bulan itu (bukan hanya hari toko terpilih), sama dengan tabel PERFORMANCE STORE.
+  const curDays = new Set((daysRecs||allRecords).filter(r=> r[0].slice(0,7)===curKey).map(r=>r[0])).size || 1;
   const curDim = new Date(curYear, curMonth, 0).getDate();
   // MoM/YoY memakai ESTIMASI bulan ini (MTD / hari berjalan x jumlah hari sebulan) - sama dengan rumus EST di dashboard,
   // sehingga bulan yang belum selesai dibandingkan apple-to-apple dengan bulan lalu / tahun lalu (bulan penuh).
@@ -6070,9 +6073,9 @@ function renderKPI(d){
     +'</div>'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 6px 10px;">'
       +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">MoM</div><div style="margin-top:2px;">'+trendPctSpan(d.trend? d.trend.mom : null)+'</div></div>'
-      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YoY</div><div style="margin-top:2px;">'+trendPctSpan(d.trend? d.trend.yoy : null)+'</div></div>'
+      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YoY</div><div style="margin-top:2px;">'+trendPctSpan((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore) ? null : (d.trend? d.trend.yoy : null))+'</div></div>'
     +'</div>'
-    +((state.selectedArea||chainFilterOn()||storeSetOn())? ((!d.trend || d.trend.mom===null || d.trend.yoy===null)? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM/YoY untuk '+(state.selectedArea?'area':(chainFilterOn()?'channel':'toko'))+' terpilih dihitung dari transaksi Master Data; tampil "-" bila data bulan pembanding tidak ada</div>' : '') : (state.selectedStore? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM/YoY tetap performa keseluruhan cabang (Riwayat Bulanan belum per toko)</div>' : ''))
+    +((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore)? ((!d.trend || d.trend.mom===null)? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM untuk '+(state.selectedArea?'area':(chainFilterOn()?'channel':'toko'))+' terpilih dihitung dari transaksi Master Data (tampil "-" bila bulan lalu tidak ada). YoY hanya tersedia untuk tampilan seluruh area (dari Riwayat Bulanan).</div>' : '') : (state.selectedStore? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM/YoY tetap performa keseluruhan cabang (Riwayat Bulanan belum per toko)</div>' : ''))
     +'<div class="kpi-target">Target <span style="display:inline-block;margin-left:4px;">'+editableNum(d.targetFull, canEditTargets(), 'overall', 'overall')+'</span>'+periodNote+'</div>'
     +'<div class="kpi-rows">'
       +'<div class="kv-row"><span class="k">MTD</span><span class="v">'+fmt(d.mtd)+'</span></div>'
@@ -11144,8 +11147,16 @@ function stkAgeLegend(ref){
     +'<div style="font-size:11px;color:var(--muted);">Dihitung terhadap tanggal stok ('+ref.split('-').reverse().join('-')+').</div>'
     +'<div style="margin-top:6px;color:var(--red);font-weight:800;">Fokus jual barang dengan lebih dari 1 tanda (2 &amp; 3 tanda) atau tahun yang sudah lama.</div></div>';
 }
-function stkAgingBy(v){ const c=stk(); c.agBy=v; c.agOpen={}; c.sort=null; c.all=false; render(); }
+function stkAgingBy(v){ const c=stk(); c.agBy=v; c.agOpen={}; c.agSn={}; c.sort=null; c.all=false; render(); }
 function stkAgingOpen(enc){ const c=stk(); c.agOpen=c.agOpen||{}; const k=decodeURIComponent(enc); if (c.agOpen[k]) delete c.agOpen[k]; else c.agOpen[k]=1; render(); }
+function stkAgingSn(enc){ const c=stk(); c.agSn=c.agSn||{}; const k=decodeURIComponent(enc); if (c.agSn[k]) delete c.agSn[k]; else c.agSn[k]=1; render(); }
+function stkCopySn(ev, enc){
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  const t = decodeURIComponent(enc), btn = ev && ev.currentTarget;
+  const done = function(){ if (btn){ const o = btn.textContent; btn.textContent = 'Tersalin \u2713'; setTimeout(function(){ btn.textContent = o; }, 1400); } };
+  const fb = function(){ const ta = document.createElement('textarea'); ta.value = t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); }catch(e){} document.body.removeChild(ta); done(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fb); else fb();
+}
 function stkViewAging(D){
   const c = stk(), S = D.S, by = c.agBy==='art' ? 'art' : 'store';
   if (!(S.aging && S.aging.length)) return '<div class="empty-note x-note">Data AGING belum ada: file <b>Stock.xlsx</b> perlu kolom <b>Batch</b> (format YYMMDD + 4 angka urut, mis. 1907030002 = 03-07-2019) dengan satu baris per unit.</div>';
@@ -11171,7 +11182,7 @@ function stkViewAging(D){
       g.sumAge += age*r[3]; g.nAge += r[3]; if (age>g.max) g.max = age;
       g.gr[stkGreenCls(r[2], ref)-1] += r[3];
     }
-    (detail[key] || (detail[key] = [])).push({who: by==='store' ? it.name : d, sub: by==='store' ? it.brand : D.scope[d], batch:r[2], age:age, qty:r[3]});
+    (detail[key] || (detail[key] = [])).push({id:(detail[key]||[]).length, sn:r[4]||[], who: by==='store' ? it.name : d, sub: by==='store' ? it.brand : D.scope[d], batch:r[2], age:age, qty:r[3]});
   });
   const all = Object.keys(groups).map(function(k){ const g = groups[k]; g.avg = g.nAge ? g.sumAge/g.nAge : null; g.o90 = g.b[3]+g.b[4]+g.b[5]; g.p90 = g.qty ? g.o90/g.qty*100 : 0; g.p3 = g.qty ? (g.gr[1]+g.gr[2])/g.qty*100 : 0; return g; });
   const gt = {label:function(r){return r.label;}, sub:function(r){return r.sub||'';}, qty:function(r){return r.qty;}, o90:function(r){return r.o90;}, p90:function(r){return r.p90;}, avg:function(r){return r.avg;}, max:function(r){return r.max;}, g1:function(r){return r.gr[0];}, g2:function(r){return r.gr[1];}, g3:function(r){return r.gr[2];}, g23:function(r){return r.gr[1]+r.gr[2];}, p3:function(r){return r.p3;}};
@@ -11203,6 +11214,16 @@ function stkViewAging(D){
       +g.gr.map(function(v,i){ return numCell(v, i===2?'var(--red)':(i===1?'#FB923C':''), false); }).join('')+'<td>'+ageTxt(avg==null?null:Math.round(avg))+'</td><td>'+ageTxt(g.nAge?g.max:null)+'</td>';
   };
   const open = c.agOpen || {};
+  const snOpenM = c.agSn || {};
+  const snRow = function(g, x){
+    if (!snOpenM[g.key+'|'+x.id]) return '';
+    const list = x.sn || [];
+    const inner = !list.length
+      ? '<span style="color:var(--muted);">IMEI belum tersedia untuk baris ini (kolom <b>SN Fisik / IMEI</b> di Stock.xlsx kosong atau tidak ada).</span>'
+      : '<div style="font-weight:800;margin-bottom:6px;">IMEI / SN &middot; '+list.length+' unit &middot; '+stkEsc(x.who)+(x.batch?' &middot; batch '+x.batch.split('-').reverse().join('-'):'')+' <button class="stk-tab" style="margin-left:8px;padding:2px 10px;font-size:11px;" onclick="stkCopySn(event,\''+encodeURIComponent(list.join('\n')).replace(/'/g,'%27')+'\')">Salin semua</button></div>'
+        +list.map(function(v,i){ return '<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border:1px solid var(--border);border-radius:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.3px;user-select:all;">'+(list.length>1?'<span style="color:var(--muted);">'+(i+1)+'.</span> ':'')+stkEsc(v)+'</span>'; }).join('');
+    return '<tr class="store-cat-detail-row"><td colspan="12" style="text-align:left;padding:8px 14px;">'+inner+'</td></tr>';
+  };
   let body = '';
   const agBk = function(x){ return STK_AGE_B.map(function(b,i){ return (x.age!=null && x.age>=b[1] && x.age<=b[2]) ? '<td style="font-weight:800;'+(BC[i]?'color:'+BC[i]+';':'')+'">'+fmt(x.qty)+'</td>' : '<td style="color:var(--muted);">-</td>'; }).join(''); };
   const rowOut = function(g){
@@ -11212,7 +11233,7 @@ function stkViewAging(D){
       const det = (detail[g.key]||[]).slice().sort(function(a,b){ return (b.age==null?-1:b.age)-(a.age==null?-1:a.age) || b.qty-a.qty; });
       const lim = det.slice(0,200);
       body += '<tr class="store-cat-detail-row"><td colspan="'+ncols+'"><div style="padding:6px 14px 2px;"><table class="store-perf-tbl" style="font-size:11px;"><thead><tr><th class="cat-nm" rowspan="2">'+(by==='store'?'BARANG':'STORE')+'</th><th class="cat-nm" rowspan="2">'+(by==='store'?'BRAND':'AREA')+'</th><th rowspan="2">TGL BATCH</th><th colspan="6">UMUR STOK (UNIT)</th><th rowspan="2">STICKER</th><th rowspan="2">UMUR</th><th rowspan="2">QTY</th></tr><tr>'+STK_AGE_B.map(function(b){ return '<th>'+b[0].toUpperCase()+'</th>'; }).join('')+'</tr></thead><tbody>'
-        +lim.map(function(x){ const ac = x.age==null?'var(--muted)':x.age>180?'var(--red)':x.age>90?'#FB923C':x.age>60?'var(--yellow)':'var(--green)'; return '<tr><td class="cat-nm">'+stkEsc(x.who)+'</td><td class="cat-nm">'+stkEsc(x.sub||'')+'</td><td>'+dmy(x.batch)+'</td>'+agBk(x)+'<td>'+stkSticker(x.batch, ref)+'</td><td style="font-weight:800;color:'+ac+';">'+ageTxt(x.age)+'</td><td>'+fmt(x.qty)+'</td></tr>'; }).join('')
+        +lim.map(function(x){ const ac = x.age==null?'var(--muted)':x.age>180?'var(--red)':x.age>90?'#FB923C':x.age>60?'var(--yellow)':'var(--green)'; return '<tr style="cursor:pointer;" title="Klik untuk melihat IMEI" onclick="stkAgingSn(\''+encodeURIComponent(g.key+'|'+x.id).replace(/'/g,'%27')+'\')"><td class="cat-nm">'+(snOpenM[g.key+'|'+x.id]?'\u25BE ':'\u25B8 ')+stkEsc(x.who)+'</td><td class="cat-nm">'+stkEsc(x.sub||'')+'</td><td>'+dmy(x.batch)+'</td>'+agBk(x)+'<td>'+stkSticker(x.batch, ref)+'</td><td style="font-weight:800;color:'+ac+';">'+ageTxt(x.age)+'</td><td>'+fmt(x.qty)+'</td></tr>'+snRow(g,x); }).join('')
         +'</tbody></table>'+(det.length>200?'<div class="empty-note x-note">Menampilkan 200 dari '+det.length+' baris batch (tertua dulu).</div>':'')+'</div></td></tr>';
     }
   };
