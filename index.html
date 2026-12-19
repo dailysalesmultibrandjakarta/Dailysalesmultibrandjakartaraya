@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0B0D12">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js">
+<link rel="preconnect" href="https://uhjbwnjgsntfzpyodgrz.supabase.co" crossorigin>
 <title>Dashboard Daily Sales</title>
 <script>
 /*! xlsx.js (C) 2013-present SheetJS -- http://sheetjs.com */
@@ -1029,7 +1032,7 @@ async function sbFetch(name){
     try{ await sbClient.auth.signOut({scope:'local'}); } finally { location.reload(); }
   }
   function check(){ if (active && idle()) logout('idle'); }
-  function activity(){ if (!active) return; if (idle()) logout('idle'); else touch(); }
+  function activity(){ if (!active) return; if (Date.now() - mem < 5000) return; /* cegah baca/tulis localStorage di tiap sentuhan & scroll (berat di HP) */ if (idle()) logout('idle'); else touch(); }
   ['pointerdown','pointermove','keydown','wheel','touchstart','scroll'].forEach(function(n){ window.addEventListener(n, activity, {capture:true, passive:true}); });
   setInterval(check, 5000);
   document.addEventListener('visibilitychange', check);
@@ -2326,15 +2329,16 @@ function stockBatchDate(b){
   return y+'-'+String(mm).padStart(2,'0')+'-'+String(dd).padStart(2,'0');
 }
 /* Baca workbook master data: sheet Stock (bisa ~1 juta baris) dibaca terpisah (mode dense) supaya tidak menghabiskan memori browser dan tidak menggagalkan pembacaan Master Data. */
-function readMasterWb(u8){
+function readMasterWb(u8, skipStock){
   let names = null;
   try{ names = XLSX.read(u8, {type:'array', bookSheets:true}).SheetNames; }catch(e){}
-  if (!names) return XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false});
+  if (!names) return XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, cellText:false, cellStyles:false, dense:true});
   const stockName = names.find(n => n.trim().toLowerCase()==='stock') || names.find(n => /stock/i.test(n) && !/target/i.test(n));
-  if (!stockName) return XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false});
-  const wb = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, sheets:names.filter(n => n!==stockName)});
+  if (!stockName) return XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, cellText:false, cellStyles:false, dense:true});
+  const wb = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, cellText:false, cellStyles:false, dense:true, sheets:names.filter(n => n!==stockName)});
+  if (skipStock) return wb; // Stock.xlsx tersedia -> sheet Stock di Master Data tidak perlu dibaca (hemat waktu & memori HP)
   try{
-    const sw = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, sheets:[stockName], dense:true});
+    const sw = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, cellText:false, cellStyles:false, dense:true, sheets:[stockName]});
     wb.Sheets[stockName] = sw.Sheets[stockName];
     if (wb.SheetNames.indexOf(stockName)===-1) wb.SheetNames.push(stockName);
   }catch(e){ console.warn('Sheet Stock gagal dibaca:', e); try{ wb.__stockError = String(e && e.message || e); }catch(_){} }
@@ -2831,7 +2835,7 @@ function stkStamp(ms){
   return {date: d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()), time: p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())};
 }
 function readStockFile(u8, name, stampMs){
-  const wb = XLSX.read(u8, {type:'array', dense:true});
+  const wb = XLSX.read(u8, {type:'array', cellFormula:false, cellHTML:false, cellText:false, cellStyles:false, dense:true});
   const sn = wb.SheetNames.find(n => n.trim().toLowerCase()==='stock') || wb.SheetNames.find(n => /stock/i.test(n) && !/target/i.test(n)) || wb.SheetNames[0];
   const ps = parseStockWs(wb.Sheets[sn]);
   if (!ps) throw new Error('Kolom "Plant" dan "Article" tidak ditemukan di '+name+'.');
@@ -2846,15 +2850,134 @@ function applyExtStock(){
   f.stock = {rows: rows, aging: EXT_STOCK.aging, date: EXT_STOCK.date, time: EXT_STOCK.time, sold: ss.sold, dev: ss.dev, src: EXT_STOCK.src};
   if (state.raw && state.raw !== f) state.raw.stock = f.stock;
 }
+/* ============ PEMUAT DATA CEPAT (cache hasil olahan, unduh berprogres, urutan muat) ============ */
+const CACHE_DB = 'dash-cache-v2';
+try{ indexedDB.deleteDatabase('master-cache'); }catch(e){} // buang cache lama (menyimpan workbook mentah, sangat berat di HP)
+const _gate = {};
+['dl','done','stock'].forEach(function(k){ _gate[k] = new Promise(function(r){ _gate[k+'R'] = r; }); });
+function cacheOp(mode, key, val){
+  return new Promise(function(done){
+    try{
+      const open = indexedDB.open(CACHE_DB, 1);
+      open.onupgradeneeded = function(){ open.result.createObjectStore('kv'); };
+      open.onerror = open.onblocked = function(){ done(null); };
+      open.onsuccess = function(){
+        const db = open.result; let out = null;
+        try{
+          const tx = db.transaction('kv', mode==='put' ? 'readwrite' : 'readonly');
+          const st = tx.objectStore('kv');
+          const rq = mode==='put' ? st.put(val, key) : st.get(key);
+          rq.onsuccess = function(){ out = rq.result === undefined ? null : rq.result; };
+          tx.oncomplete = function(){ db.close(); done(mode==='put' ? true : out); };
+          tx.onabort = tx.onerror = function(){ db.close(); done(null); };
+        }catch(e){ try{ db.close(); }catch(_){} done(null); }
+      };
+    }catch(e){ done(null); }
+  });
+}
+/* Tanda versi kode pembaca data: otomatis berubah bila fungsi parser diubah, sehingga cache lama tidak dipakai. */
+function parserSig(){
+  try{
+    const t = [parseWorkbook, parseStockWs, readStockFile, payParseWorkbook, readMasterWb].map(String).join('|');
+    let h = 5381; for (let i=0;i<t.length;i++) h = ((h<<5)+h+t.charCodeAt(i))|0;
+    return 'p' + (h>>>0).toString(36);
+  }catch(e){ return 'p0'; }
+}
+/* Satu panggilan untuk tahu semua file di bucket + waktu update-nya (null bila gagal). */
+let _verP = null;
+function fileVersions(){
+  if (_verP) return _verP;
+  _verP = (async function(){
+    try{
+      await sbReady;
+      const r = await sbClient.storage.from(SB_BUCKET).list('', {limit:1000});
+      if (r.error || !r.data) return null;
+      const m = {}; r.data.forEach(function(f){ if (f && f.name) m[f.name] = String(f.updated_at || f.created_at || '') || 'x'; });
+      return m;
+    }catch(e){ return null; }
+  })();
+  return _verP;
+}
+/* Unduh dengan persen progres (label kosong = tanpa overlay). */
+async function downloadBuf(resp, label){
+  if (!resp.body || !resp.body.getReader) return resp.arrayBuffer();
+  const total = Number(resp.headers && resp.headers.get && resp.headers.get('Content-Length')) || 0;
+  const rd = resp.body.getReader(); let chunks = [], got = 0, last = 0;
+  for(;;){
+    const x = await rd.read(); if (x.done) break;
+    chunks.push(x.value); got += x.value.length;
+    const now = Date.now();
+    if (label && now - last > 200){ last = now; try{ busyShow(label + ' ' + (total && got<=total ? Math.round(got*100/total)+'% ' : '') + '(' + (got/1048576).toFixed(1) + ' MB)'); }catch(e){} }
+  }
+  const out = new Uint8Array(got); let o = 0;
+  for (let i=0;i<chunks.length;i++){ out.set(chunks[i], o); o += chunks[i].length; chunks[i] = null; }
+  chunks = null;
+  return out.buffer;
+}
+/* ---- Data siap-pakai: ADMIN membaca Excel sekali di laptop, hasilnya dibagikan (JSON terkompres) ke semua perangkat.
+   iPhone/Android tidak perlu membaca Excel besar lagi (penyebab Safari menutup halaman karena memori habis). ---- */
+function parsedName(name, sig, extra){ return 'Parsed_' + sig + (extra||'') + '_' + name + '.json.gz'; }
+function prebuiltOK(vers, name, sig, extra){
+  if (!vers) return false;
+  const a = Date.parse(vers[parsedName(name, sig, extra)] || ''), b = Date.parse(vers[name] || '');
+  return !isNaN(a) && !isNaN(b) && a >= b;      // data siap-pakai lebih baru dari file Excel-nya
+}
+async function loadPrebuilt(name, sig, extra, label){
+  try{
+    if (typeof DecompressionStream === 'undefined') return null;
+    const resp = await sbFetch(parsedName(name, sig, extra));
+    if (!resp.ok) return null;
+    const buf = await downloadBuf(resp, label);
+    if (label){ try{ busyShow('Menyiapkan data...'); }catch(e){} }
+    const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return JSON.parse(await new Response(ds).text());
+  }catch(e){ console.warn('Data siap-pakai gagal dibaca:', e); return null; }
+}
+async function publishPrebuilt(name, sig, extra, payload){
+  try{
+    if (!sbIsAdmin || typeof CompressionStream === 'undefined') return;
+    const gz = await new Response(new Blob([JSON.stringify(payload)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    const pn = parsedName(name, sig, extra);
+    const r = await sbClient.storage.from(SB_BUCKET).upload(pn, gz, {upsert:true, cacheControl:'0', contentType:'application/gzip'});
+    if (r.error) console.warn('Gagal membagikan data siap-pakai:', r.error.message);
+    else console.info('Data siap-pakai dibagikan:', pn, (gz.size/1048576).toFixed(1) + ' MB');
+  }catch(e){ console.warn('Gagal membagikan data siap-pakai:', e); }
+}
+/* Pengaman: bila halaman mati saat membaca Excel (memori HP habis), buka berikutnya tidak mengulang langkah yang sama. */
+function guardOn(k){ try{ localStorage.setItem('dash_guard_'+k, String(Date.now())); }catch(e){} }
+function guardOff(k){ try{ localStorage.removeItem('dash_guard_'+k); }catch(e){} }
+function guardTripped(k){ try{ return !!localStorage.getItem('dash_guard_'+k); }catch(e){ return false; } }
 async function autoLoadStock(){
   try{
-    const resp = await sbFetch(STOCK_FILE);
-    if (!resp.ok) return; // tidak ada Stock.xlsx -> pakai sheet Stock di Master Data
-    const lm = Date.parse(resp.headers.get('Last-Modified') || '');
-    const buf = await resp.arrayBuffer();
-    EXT_STOCK = readStockFile(fixZip64Local(new Uint8Array(buf)), STOCK_FILE, isNaN(lm) ? 0 : lm);
+    await sbReady;
+    const vers = await fileVersions();
+    if (vers && !vers[STOCK_FILE]) return;          // tidak ada Stock.xlsx -> pakai sheet Stock di Master Data
+    const ver = vers ? vers[STOCK_FILE] : null, sig = parserSig();
+    const pbOK = prebuiltOK(vers, STOCK_FILE, sig, '');
+    const rebuild = !!(sbIsAdmin && vers && !pbOK);  // admin: data siap-pakai belum ada/usang -> buat ulang dari Excel
+    let ext = null, hit = false, fresh = false;
+    if (ver && !rebuild){ const c = await cacheOp('get', 'stock'); if (c && c.ver===ver && c.sig===sig && c.ext){ ext = c.ext; hit = true; } }
+    if (!ext && pbOK && !rebuild){ const pj = await loadPrebuilt(STOCK_FILE, sig, '', ''); if (pj && pj.ext) ext = pj.ext; }
+    if (!ext){
+      if (!sbIsAdmin && guardTripped('stock')){ guardOff('stock'); console.warn('Stock.xlsx dilewati: perangkat kehabisan memori saat membacanya. Minta admin membuka dashboard (?admin) sekali agar data siap-pakai dibuat.'); return; }
+      await _gate.dl;                               // unduhan master diutamakan, stok menyusul
+      const resp = await sbFetch(STOCK_FILE);
+      if (!resp.ok) return;                         // tidak ada Stock.xlsx -> pakai sheet Stock di Master Data
+      const lm = Date.parse(resp.headers.get('Last-Modified') || '');
+      let buf = await downloadBuf(resp, '');
+      await _gate.done;                             // dashboard tampil dulu, baru stok dibaca (tidak berebut CPU HP)
+      await new Promise(function(r){ setTimeout(r, 60); });
+      guardOn('stock');
+      ext = readStockFile(fixZip64Local(new Uint8Array(buf)), STOCK_FILE, isNaN(lm) ? 0 : lm);
+      guardOff('stock');
+      buf = null; fresh = true;
+    }
+    EXT_STOCK = ext;
     if (state.rawFull){ applyExtStock(); render(); }
+    if (!hit && ver) cacheOp('put', 'stock', {ver:ver, sig:sig, ext:ext});
+    if (fresh && sbIsAdmin && vers) publishPrebuilt(STOCK_FILE, sig, '', {ext:ext});
   }catch(err){ console.warn('Stock.xlsx gagal dibaca:', err); }
+  finally{ _gate.stockR(); }
 }
 function triggerStockUpload(){ const el = document.getElementById('stockFileInput'); if (el) el.click(); }
 function stockUpload(evt){
@@ -2877,52 +3000,52 @@ function stockUpload(evt){
 window.addEventListener('load', autoLoadStock);
 /* ===== AUTO-LOAD: baca Master_Data_Area_Pak_Aris.xlsx dari folder yang sama (GitHub Pages) ===== */
 const AUTO_MASTER_FILE = 'Master_Data_Area_Pak_Aris.xlsx';
-/* Cache master data di browser: selama file di server belum berubah, login berikutnya tidak perlu unduh & baca Excel lagi. */
-async function masterVersion(){
-  try{
-    const r = await sbClient.storage.from(SB_BUCKET).list('', {search:AUTO_MASTER_FILE});
-    const f = !r.error && r.data && r.data.find(function(x){ return x.name===AUTO_MASTER_FILE; });
-    return f ? String(f.updated_at) : null;
-  }catch(e){ return null; }
-}
-function masterCache(mode, ver, wb){
-  return new Promise(function(done){
-    try{
-      const open = indexedDB.open('master-cache', 1);
-      open.onupgradeneeded = function(){ open.result.createObjectStore('wb'); };
-      open.onerror = function(){ done(null); };
-      open.onsuccess = function(){
-        const db = open.result;
-        try{
-          const tx = db.transaction('wb', mode==='put' ? 'readwrite' : 'readonly');
-          const st = tx.objectStore('wb');
-          const rq = mode==='put' ? st.put({ver:ver, wb:wb}, 'master') : st.get('master');
-          tx.oncomplete = function(){ db.close(); done(mode==='get' && rq.result && rq.result.ver===ver ? rq.result.wb : null); };
-          tx.onabort = tx.onerror = function(){ db.close(); done(null); };
-        }catch(e){ db.close(); done(null); }
-      };
-    }catch(e){ done(null); }
-  });
-}
+/* Cache HASIL OLAHAN master data (bukan workbook mentah) di browser: selama file di server belum berubah,
+   buka dashboard berikutnya tidak perlu unduh & baca Excel lagi. */
 async function autoLoadMaster(){
   try{
     await sbReady;
-    const ver = await masterVersion();           // tanggal file di server
-    let wb = ver ? await masterCache('get', ver) : null;
-    if (!wb){
+    const vers = await fileVersions();
+    const ver = vers ? (vers[AUTO_MASTER_FILE] || null) : null;           // waktu update file di server
+    const skipStock = !!(SKIP_MASTER_STOCK_WHEN_FILE && vers && vers[STOCK_FILE]);
+    const sig = parserSig(), extra = skipStock ? 's' : 'f';
+    const pbOK = prebuiltOK(vers, AUTO_MASTER_FILE, sig, extra);
+    const rebuild = !!(sbIsAdmin && vers && !pbOK);    // admin: data siap-pakai belum ada/usang -> baca Excel & bagikan hasilnya
+    let parsed = null, pay = null, cached = false, fresh = false;
+    if (ver && !rebuild){
+      try{ busyShow('Memuat data tersimpan...'); }catch(e){}
+      const c = await cacheOp('get', 'master');
+      if (c && c.ver===ver && c.sig===sig && c.skip===skipStock && c.parsed){ parsed = c.parsed; pay = c.pay || null; cached = true; }
+    }
+    if (!parsed && pbOK && !rebuild){
+      const pj = await loadPrebuilt(AUTO_MASTER_FILE, sig, extra, 'Mengunduh data...');
+      if (pj && pj.parsed){ parsed = pj.parsed; pay = pj.pay || null; _gate.dlR(); }
+    }
+    if (!parsed){
+      if (!sbIsAdmin && guardTripped('master')){
+        guardOff('master');
+        alert('Perangkat ini kehabisan memori saat membaca file Excel master data.\n\nMinta admin membuka dashboard dengan tambahan ?admin di link (sekali saja setelah update data) agar data siap-pakai dibuat, lalu buka ulang dashboard ini.');
+        return;
+      }
+      try{ busyShow('Mengunduh master data...'); }catch(e){}
       const resp = await sbFetch(AUTO_MASTER_FILE);
       if (!resp.ok) return;               // file tidak ada -> tetap bisa upload manual
-      const buf = await resp.arrayBuffer();
+      let buf = await downloadBuf(resp, 'Mengunduh master data...');
+      _gate.dlR();                        // unduhan master selesai -> stok/payment boleh mulai mengunduh
       try{ busyShow('Membaca master data...'); }catch(e){}
-      await new Promise(function(r){ setTimeout(r, 80); }); // beri waktu browser (Safari/iPhone) menggambar halaman dulu sebelum parsing berat
-      wb = readMasterWb(fixZip64Local(new Uint8Array(buf)));
-      if (ver) await masterCache('put', ver, wb);
+      await new Promise(function(r){ requestAnimationFrame(function(){ setTimeout(r, 60); }); }); // beri waktu browser (Safari/iPhone) menggambar halaman dulu sebelum parsing berat
+      guardOn('master');
+      let wb = readMasterWb(fixZip64Local(new Uint8Array(buf)), skipStock);
+      buf = null;
+      try{ if (payTryWb(wb, AUTO_MASTER_FILE, true)) pay = payS.raw; }catch(e){}
+      parsed = parseWorkbook(wb, AUTO_MASTER_FILE);
+      wb = null; fresh = true;
+      guardOff('master');
     } else {
-      try{ busyShow('Memuat data tersimpan...'); }catch(e){}
-      await new Promise(function(r){ setTimeout(r, 80); });
+      guardOff('master');
+      if (pay){ payS.raw = pay; payReset(); payS.fromMaster = true; }
     }
-    try{ payTryWb(wb, AUTO_MASTER_FILE, true); }catch(e){}
-    const parsed = parseWorkbook(wb, AUTO_MASTER_FILE);
+    const stockBefore = parsed.stock;     // stok bawaan Master Data (sebelum ditimpa Stock.xlsx), untuk disimpan ke cache
     state.rawFull = parsed;
     applyExtStock();
     state.selectedArea = '';
@@ -2943,9 +3066,20 @@ async function autoLoadMaster(){
     // Pemilik membuka dengan menambahkan ?admin pada link (mis. .../index.html?admin) untuk memunculkan kembali semua tombol.
     if (!/[?&]admin(=|&|$)/.test(location.search)){ state.locked = true; state.editing = false; }
     render();
+    try{ busyHide(); }catch(e){}
+    // Simpan ke cache / bagikan SETELAH dashboard tampil (tidak menahan tampilan pertama)
+    if (!cached && ver){
+      const snap = {ver:ver, sig:sig, skip:skipStock, parsed:Object.assign({}, parsed, {stock: stockBefore}), pay:pay};
+      requestAnimationFrame(function(){ setTimeout(function(){
+        cacheOp('put', 'master', snap).then(function(ok){ if (!ok) console.warn('Cache master data tidak tersimpan (penyimpanan browser penuh / tidak didukung).'); });
+        if (fresh && sbIsAdmin && vers) publishPrebuilt(AUTO_MASTER_FILE, sig, extra, {parsed:snap.parsed, pay:pay});
+      }, 500); });
+    }
   }catch(err){ console.warn('Auto-load gagal:', err); }
-  finally{ try{ busyHide(); }catch(e){} }
+  finally{ try{ busyHide(); }catch(e){} _gate.dlR(); _gate.doneR(); }
 }
+/* true = bila Stock.xlsx ada di server, sheet Stock di dalam Master Data TIDAK dibaca lagi (Stock.xlsx yang dipakai). Ubah ke false untuk perilaku lama. */
+const SKIP_MASTER_STOCK_WHEN_FILE = true;
 /* Auto-load dimatikan supaya dashboard mulai dari 0 data. Ubah ke true bila ingin file master di folder yang sama dibaca otomatis lagi. */
 const AUTO_LOAD_MASTER = true;
 if (AUTO_LOAD_MASTER) window.addEventListener('load', autoLoadMaster);
@@ -11477,12 +11611,35 @@ function payUpload(evt){
 }
 async function payAutoLoad(){
   try{
-    if (payS.fromMaster) return; // sheet "By Payment" di Master Data sudah termuat -> itu sumber utama
+    await _gate.done;                     // setelah master tampil
+    if (payS.fromMaster) return;          // sheet "By Payment" di Master Data sudah termuat -> itu sumber utama
+    const vers = await fileVersions();
+    if (vers && !vers[PAY_FILE]) return;
+    const ver = vers ? vers[PAY_FILE] : null, sig = parserSig();
+    const pbOK = prebuiltOK(vers, PAY_FILE, sig, '');
+    const rebuild = !!(sbIsAdmin && vers && !pbOK);
+    let raw = null;
+    if (ver && !rebuild){ const c = await cacheOp('get', 'pay'); if (c && c.ver===ver && c.sig===sig && c.raw) raw = c.raw; }
+    if (!raw && pbOK && !rebuild){ const pj = await loadPrebuilt(PAY_FILE, sig, '', ''); if (pj && pj.raw){ raw = pj.raw; if (ver) cacheOp('put', 'pay', {ver:ver, sig:sig, raw:raw}); } }
+    if (raw){
+      if (payS.fromMaster) return;
+      payS.raw = raw; payReset(); render(); return;
+    }
+    if (!sbIsAdmin && guardTripped('pay')){ guardOff('pay'); console.warn('File payment dilewati: perangkat kehabisan memori. Minta admin membuka dashboard (?admin) sekali.'); return; }
+    await _gate.stock;                    // setelah stok selesai (tidak berebut CPU)
+    if (payS.fromMaster) return;
     const resp = await sbFetch(PAY_FILE);
     if (!resp.ok) return;
     if (payS.fromMaster) return;
-    const wb = XLSX.read(fixZip64Local(new Uint8Array(await resp.arrayBuffer())), {type:'array'});
-    if (payTryWb(wb, PAY_FILE)) render();
+    guardOn('pay');
+    const wb = XLSX.read(fixZip64Local(new Uint8Array(await downloadBuf(resp, ''))), {type:'array', cellText:false, cellStyles:false, cellFormula:false, cellHTML:false, dense:true});
+    const ok = payTryWb(wb, PAY_FILE);
+    guardOff('pay');
+    if (ok){
+      render();
+      if (ver) cacheOp('put', 'pay', {ver:ver, sig:sig, raw:payS.raw});
+      if (sbIsAdmin && vers) publishPrebuilt(PAY_FILE, sig, '', {raw:payS.raw});
+    }
   }catch(err){ console.warn('Auto-load payment gagal:', err); }
 }
 if (typeof AUTO_LOAD_MASTER !== 'undefined' && AUTO_LOAD_MASTER) window.addEventListener('load', payAutoLoad);
