@@ -2878,7 +2878,7 @@ function cacheOp(mode, key, val){
 /* Tanda versi kode pembaca data: otomatis berubah bila fungsi parser diubah, sehingga cache lama tidak dipakai. */
 function parserSig(){
   try{
-    const t = [parseWorkbook, parseStockWs, readStockFile, payParseWorkbook, readMasterWb].map(String).join('|');
+    const t = [parseWorkbook, parseStockWs, readStockFile, payParseWorkbook, readMasterWb, parseRacingSheet, applyRacingBaru, racingKeyFromName, racingAutoModel, racingReno17Key, canonStoreName, excelDateToISO].map(String).join('|'); // parseRacingSheet dkk ikut dihitung: perubahan pembaca Target Racing (mis. target Oppo All Type) harus membuang cache/data siap-pakai lama
     let h = 5381; for (let i=0;i<t.length;i++) h = ((h<<5)+h+t.charCodeAt(i))|0;
     return 'p' + (h>>>0).toString(36);
   }catch(e){ return 'p0'; }
@@ -9051,6 +9051,7 @@ function renderMotoSchemePopup(d){
    Tidak ada slide baru: tombol "Racing" ada di kartu brand (OMZET PER BRAND), dan di popup rincian
    kategori Operator & Repair Contract (Boltech) pada slide OMZET PER KATEGORI. */
 const RACING_ITEMS = [
+  {key:'oppo', label:'Oppo All Type', group:'brand', cat:'Device', brand:'OPPO'}, // target QTY all type (total Des-Feb) dari kolom "OPPO ALL TYPE" sheet Target Racing; aktual = semua Device OPPO
   {key:'m_OPPO_RENO17', label:'Oppo Reno 17', group:'brand', cat:'Device', brand:'OPPO', model:/RENO[\s\-_.]*17(?!\d)/i, isModel:true},
   {key:'vivo', label:'Vivo', group:'brand', cat:'Device', brand:'VIVO'},
   {key:'vivo3jt', label:'Vivo 3Juta+', group:'brand', cat:'Device', brand:'VIVO', minVal:2999999}, // hanya transaksi Vivo dengan value > 2.999.999
@@ -9093,7 +9094,7 @@ function racingStoreTarget(name, code){
   return k ? rc.stores[k] : {};
 }
 function racingScopeWord(item){ return (item && item.allCats) ? 'seluruh produk (iPhone, iPad, MacBook, Apple Watch, AirPods & Apple Accs Original) brand ' : 'Device brand '; }
-function racingBrandKey(bk){ bk = normalizeBrandKey(bk); return !bk ? null : (bk==='OPPO' ? 'm_OPPO_RENO17' : (bk==='VIVO' ? 'vivo' : 'b_'+bk)); }
+function racingBrandKey(bk){ bk = normalizeBrandKey(bk); return !bk ? null : (bk==='OPPO' ? 'oppo' : (bk==='VIVO' ? 'vivo' : 'b_'+bk)); }
 function racingGetItem(key){
   const fixed = RACING_ITEMS.find(x=>x.key===key);
   if (fixed) return fixed;
@@ -9140,6 +9141,7 @@ function racingKeyFromName(name){
   if (!s) return null;
   if (/v80\s*-?\s*lite/.test(s)) return null; // racing Vivo V80 Lite dihapus (tombol/tab tidak ditampilkan; tidak dibuat otomatis)
   if (/reno\s*-?\s*17(?!\d)/.test(s)) return racingReno17Key();
+  if (/oppo/.test(s) && /all\s*-?\s*type/.test(s)) return 'oppo'; // Oppo All Type (semua Device OPPO)
   if (/a7\s*-?\s*pro/.test(s)) return null; // racing Oppo A7 Pro dihilangkan (tombol & tab tidak ditampilkan; juga tidak dibuat otomatis)
   if (!/(3\s*(juta|jt)|3[.,]?000[.,]?000|2[.,]?999[.,]?999)/.test(s)){ const am = racingAutoModel(name, s); if (am) return am; } // brand + seri baru (mis. Vivo V80 Lite) -> item racing otomatis
   if (s.indexOf('oppo')>=0) return null; // racing Oppo lama dihapus, hanya Reno 17
@@ -9377,7 +9379,7 @@ function racingCompute(key, d){
   const elapsed = sameAsStore ? d.distinctDays : (asOf<start ? 0 : calendarDaysInclusive(start, asOf));
   const remain = Math.max(0, totalDays-elapsed);
   const factor = sameAsStore ? (isProjectionMode() && d.distinctDays>0 ? d.dim/d.distinctDays : 1) : ((hasPeriod && elapsed>0) ? totalDays/elapsed : 0);
-  const stores = (d.stores||[]).filter(s=>!racingStoreExcludedFor(item, s.site_desc) || ((item.key==='vivo' || item.key==='vivo3jt' || (item.auto||item.isModel)) && (function(){ const t = racingStoreTarget(s.site_desc, s.site_code)[key] || {}; return (t.q>0 || t.pu>0); })())).sort((a,b)=>String(a.site_desc).localeCompare(String(b.site_desc),'id')); // Racing brand, Operator & Boltech: toko channel Erablue/Operator/JB tidak ikut racing (di-take out)
+  const stores = (d.stores||[]).filter(s=>!racingStoreExcludedFor(item, s.site_desc) || ((item.key==='oppo' || item.key==='vivo' || item.key==='vivo3jt' || (item.auto||item.isModel)) && (function(){ const t = racingStoreTarget(s.site_desc, s.site_code)[key] || {}; return (t.q>0 || t.pu>0); })())).sort((a,b)=>String(a.site_desc).localeCompare(String(b.site_desc),'id')); // Racing brand, Operator & Boltech: toko channel Erablue/Operator/JB tidak ikut racing (di-take out)
   const byCode = {}; const agg = {};
   stores.forEach(s=>{ byCode[s.site_code]=s; byCode[s.site_desc]=s; agg[s.site_code]={v:0,q:0}; });
   const srcRecs = sameAsStore ? (d.filtered||[]) : (raw.records||[]);
@@ -9571,6 +9573,7 @@ function racingBrandTable(d, c){
     +'<td style="font-weight:800;">'+(tot.tv>0?gapTxt(tot.gap):'-')+'</td>'
     +'<td style="font-weight:800;'+(tot.pct!==null&&tot.pct<100?lowStyle:'')+'">'+(tot.pct===null?'-':fmtPct(tot.pct))+'</td>'+qCells(tot,true)+infCells(tot,true)+puCells(tot,true)+'</tr></tfoot>';
   return '<div class="pv-ctl" style="margin:4px 0 8px;"><button class="pv-btn'+(netRetur?' on':'')+'" '+(item.key==='telkomsel'?'':'onclick=\"toggleRacingRetur()\" ')+'title=\"'+(item.key==='telkomsel'?'Telkomsel: value mengikuti total By Tipe (Barang Terjual), retur ikut dihitung':'Klik untuk mengganti perlakuan retur')+'\">\u21A9 Retur: '+(netRetur?'MENGURANGI capaian':'TIDAK mengurangi capaian')+'</button></div>'
+    +((item.key==='oppo' && !c.showQ && !c.showV) ? (function(){ const rcx = (raw && raw.racing) || {stores:{}}; const nT = Object.keys(rcx.stores).filter(function(k){ const o = rcx.stores[k].oppo; return o && (o.q>0 || o.v>0); }).length; return '<div class="cat-hint" style="margin:6px 0;color:var(--red);font-weight:700;">\u26A0 Target Oppo All Type belum terbaca: '+nT+' toko bertarget di data yang sedang dimuat (sumber: '+escapeHtml(String((raw && raw.fileName) || '-'))+'). Bila di Excel sudah terisi, data ini masih versi lama: upload ulang file Excel terbaru ke server lalu buka dashboard dengan ?admin sekali, atau upload manual file Excel lewat tombol upload.</div>'; })() : '')
     +'<div class="achv-table-wrap"><table>'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>';
 }
 function openBrandRacing(bk){
