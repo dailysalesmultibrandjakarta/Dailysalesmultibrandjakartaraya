@@ -8195,7 +8195,7 @@ function renderBrandStorePopup(d){
     +'<div class="cat-detail-title"><span>Pencapaian '+escapeHtml(brand.label)+' &ndash; by Store</span><span style="display:flex;gap:6px;align-items:center;">'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openBrandPivot(\''+bk+'\')" title="Tampilkan sebagai tabel pivot Store + ERO">📊 By ERO</span>'
-      +(PREORDER_DEFS[bk] ? '<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openPreOrder(\''+bk+'\')" title="Monitoring penjualan '+escapeHtml(PREORDER_DEFS[bk].label)+' by Store">\uD83D\uDCE6 '+escapeHtml(PREORDER_DEFS[bk].label)+'</span>' : '')
+      +(PREORDER_DEFS[bk] && bk!=='XIAOMI' ? '<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openPreOrder(\''+bk+'\')" title="Monitoring penjualan '+escapeHtml(PREORDER_DEFS[bk].label)+' by Store">\uD83D\uDCE6 '+escapeHtml(PREORDER_DEFS[bk].label)+'</span>' : '')
       +(racingBrandKey(bk) ? '<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openBrandRacing(\''+bk+'\')" title="Lihat pencapaian racing '+escapeHtml(brand.label)+' by Store">🏁 Racing</span>' : '')
       +'<span class="x cap-hide" onclick="toggleBrandStore(null)" title="Tutup">✕</span></span></div>'
     +'<h4>🏬 BY STORE</h4>'
