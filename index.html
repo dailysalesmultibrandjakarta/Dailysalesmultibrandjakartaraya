@@ -525,6 +525,19 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   /* ================= TAMPILAN PADAT (compact) ================= */
   #app{padding:10px 12px;max-width:1680px;}
   .card{padding:11px 13px;border-radius:14px;}
+  /* jarak antar slide seragam (10px) */
+  #app>.card{margin-top:0;margin-bottom:10px;}
+  /* tombol di bawah judul: satu baris (STOCK MONITORING & PENCAPAIAN ALL KATEGORI ERO) */
+  .stk-bar.stk-one{flex-wrap:nowrap;gap:5px;}
+  .stk-bar.stk-one>*{flex:0 0 auto;}
+  .stk-bar.stk-one .stk-tab,.stk-bar.stk-one .stk-catbtn{padding:4px 8px;font-size:11px;white-space:nowrap;}
+  .stk-bar.stk-one select{max-width:170px;font-size:11.5px;}
+  .stk-bar.stk-one>input.stk-in{flex:0 0 auto;width:180px;}
+  .stk-bar.stk-one>select.stk-in{width:auto;}
+  .ero-blockbar{flex-wrap:nowrap !important;gap:4px !important;overflow-x:auto;padding-bottom:3px;scrollbar-width:thin;}
+  .ero-blockbar>*{flex:0 0 auto;white-space:nowrap;}
+  .ero-blockbar .pv-btn{padding:4px 8px;font-size:10.5px;}
+  @media (max-width:1280px){.stk-bar.stk-one{flex-wrap:wrap;}}
   .section-title{margin-bottom:7px;}
   .header-row{margin-bottom:10px;gap:8px;}
   .header-title{font-size:20px;}
@@ -943,8 +956,20 @@ body.theme-soft .stk-pv table.pivot-tbl.pv-hp tr.pv-store td[style*="background:
 <style id="pay-css">
 .pay-note{font-size:11px;color:var(--muted);margin:8px 0 2px;line-height:1.45;}
 .pay-note b{color:var(--text-strong);}
+/* hide keterangan bawah data + freeze kolom nama (toko / brand) di PAYMENT ANALYSIS */
+.bst-foot,.cmpx-popnote{display:none !important;}
+.pay-tbl.pay-dense th:first-child,.pay-tbl.pay-dense td:first-child{position:sticky;left:0;box-shadow:inset -1px 0 0 rgba(150,150,150,.6);}
+.pay-tbl.pay-dense td:first-child{z-index:2;background:var(--card,#0f1524);}
+.pay-tbl.pay-dense th:first-child{z-index:5;background:var(--sub);}
+.pay-tbl.pay-dense tr.pay-tot td:first-child{background:var(--sub);}
+.pay-tbl.pay-dense tr.pay-grp td:first-child,.pay-tbl.pay-dense tr.pay-grpopen td:first-child{background:linear-gradient(rgba(245,158,11,.30),rgba(245,158,11,.30)),var(--card,#0f1524);box-shadow:inset -1px 0 0 rgba(150,150,150,.6);}
+.pay-tbl.pay-dense tr.pay-click:hover td:first-child{background:var(--sub);}
+
 .pay-chip{display:inline-flex;align-items:center;gap:6px;background:var(--sub);border:1px solid var(--green);border-radius:999px;padding:3px 10px;font-size:11.5px;color:var(--text-strong);}
 .pay-chip a{color:var(--red);text-decoration:none;font-weight:900;}
+.pay-oneline{flex-wrap:nowrap;white-space:nowrap;min-width:0;}
+.pay-oneline>*{flex:0 0 auto;}
+.pay-oneline .pay-scope{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;display:inline-block;line-height:1.7;}
 .pay-stack{display:flex;height:22px;border-radius:7px;overflow:hidden;background:var(--track);margin:6px 0 10px;}
 .pay-stack span{display:block;height:100%;min-width:1px;}
 .pay-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;flex:none;}
@@ -956,6 +981,16 @@ body.theme-soft .stk-pv table.pivot-tbl.pv-hp tr.pv-store td[style*="background:
 .pay-day b{font-size:9.5px;color:var(--muted);margin-top:3px;}
 .pay-bar{display:inline-block;height:6px;border-radius:3px;vertical-align:middle;margin-left:6px;min-width:1px;}
 .pay-tbl td small{color:var(--muted-2);font-size:10px;margin-left:3px;}
+.pay-tbl.pay-dense{font-size:11.5px;border-collapse:collapse;}
+.pay-tbl.pay-dense th{background:var(--sub);color:var(--text-strong);font-size:11.5px;font-weight:800;padding:5px 8px;border:1px solid rgba(150,150,150,.6);text-align:center !important;vertical-align:middle;}
+.pay-tbl.pay-dense th:first-child{text-align:left !important;}
+.pay-tbl.pay-dense td{padding:3px 8px;border:1px solid rgba(150,150,150,.4);text-align:center;white-space:nowrap;vertical-align:middle;}
+.pay-tbl.pay-dense td:first-child{text-align:left;}
+.pay-tbl.pay-dense td small{display:inline !important;margin-left:4px;font-size:10px;}
+.pay-tbl.pay-dense tr.pay-st td:not(:first-child){font-weight:600;}
+.pay-tbl.pay-dense tr.pay-tot td{font-weight:800;border-top:1.5px solid rgba(150,150,150,.9);}
+.pay-tbl.pay-dense tr.pay-grp td{border-left:1px solid rgba(150,150,150,.4);}
+.pay-tbl.pay-dense tr.pay-grp td:first-child{border-left:4px solid #f59e0b;}
 .pay-tbl tr.pay-tot td{background:var(--sub);border-bottom:1.5px solid var(--divider);}
 .pay-tbl tr.pay-click{cursor:pointer;}
 .pay-tbl tr.pay-click:hover td{background:var(--sub);}
@@ -4784,7 +4819,7 @@ function cmpPaintPanel(i){
       +[['','Urutan awal'],['sel:desc','Selisih naik terbesar'],['sel:asc','Selisih turun terbesar'],['pct:desc','% naik terbesar'],['pct:asc','% turun terbesar'],['cur:desc','Nilai '+S.curS+' terbesar'],['name:asc','Nama A-Z']]
         .map(o=>'<option value="'+o[0]+'"'+((sb?sb.k+':'+sb.d:'')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'
     +(items.some(x=>x.t!=='ringkasan')?'<div class="cmpx-sum"><div class="cmpx-box up"><div class="cmpx-bt">▲ Naik terbesar · '+escapeHtml(m)+'</div>'+top(1)+'</div><div class="cmpx-box dn"><div class="cmpx-bt">▼ Turun terbesar · '+escapeHtml(m)+'</div>'+top(-1)+'</div></div>':'')
-    +tables+'<div class="cmpx-note">Klik judul kolom untuk mengurutkan. Bar: hijau = naik, merah = turun (skala per tabel).</div>';
+    +tables+'';
 }
 function applyCompare(){
   const app=document.getElementById('app'); if(!app||!state.raw) return;
@@ -5261,7 +5296,6 @@ function renderSalesAchievementCard(d){
   const _bsel = state.salesAchvBlocks || [];
   const blockBarHtml = (state.raw && d.salesAchvRows.length)
     ? '<div class="ero-blockbar" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:0 0 8px;">'
-      +'<span style="font-size:10.5px;font-weight:800;color:var(--muted);margin-right:2px;">Detail Target &middot; MTD &middot; GAP &middot; Daily:</span>'
       +BLOCK_BTNS.map(function(b){ return '<button class="pv-btn'+(_bsel.indexOf(b[0])>=0?' on':'')+'" onclick="toggleAchvBlock(\''+b[0]+'\')">'+b[1].replace(/&/g,'&amp;')+'</button>'; }).join('')
       +(_bsel.length ? '<button class="pv-btn" onclick="clearAchvBlocks()" title="Kembali ke tabel lengkap">✕ Tabel Lengkap</button>' : '')
       +'</div>'
@@ -11525,14 +11559,14 @@ function renderStockCard(d){
     const slow = D.arts.filter(function(r){ return stkInfo(r.qty,r.sold,D.days).s==='Slow'; }).length;
     const kp = function(l,v,col){ return '<div class="stk-kpi"><div class="stk-kl">'+l+'</div><div class="stk-kv"'+(col?' style="color:'+col+'"':'')+'>'+v+'</div></div>'; };
     const sel = function(k,opts,v){ return '<select class="stk-in" onchange="stkSet(\''+k+'\',this.value===\'\'?\'\':(isNaN(this.value)?this.value:+this.value))">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(String(o[0])===String(v)?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; };
-    const ctl = '<div class="stk-bar">'+sel('brand',[['',(c.view==='aging'&&stkAgCat(c)==='D')?'Semua brand HP':'Semua brand']].concat(D.brands.map(function(b){ return [stkEsc(b), stkEsc(b)]; })),stkEsc(c.brand||''))+(c.view==='aging' ? sel('agCat',[['','Semua kategori'],['D','Device (handphone)'],['A','Aksesoris & lain']],stkAgCat(c)) : sel('cat',[['','Semua kategori'],['D','Device'],['A','Aksesoris & lain']],c.cat))
+    const ctl = ''+sel('brand',[['',(c.view==='aging'&&stkAgCat(c)==='D')?'Semua brand HP':'Semua brand']].concat(D.brands.map(function(b){ return [stkEsc(b), stkEsc(b)]; })),stkEsc(c.brand||''))+(c.view==='aging' ? sel('agCat',[['','Semua kategori'],['D','Device (handphone)'],['A','Aksesoris & lain']],stkAgCat(c)) : sel('cat',[['','Semua kategori'],['D','Device'],['A','Aksesoris & lain']],c.cat))
       +(c.view==='dos'&&c.st?'<span class="pill" style="border:1px solid var(--green);color:var(--green);">Status: '+stkEsc(c.st==='KH'?'Kritis + Habis':c.st)+' <a href="#" onclick="stkSet(\'st\',\'\');return false;" style="color:var(--red);margin-left:6px;">✕</a></span>':'')
-      +(c.view==='store'?'<input class="stk-in" data-focuskey="stkiq" value="'+stkEsc(c.iq)+'" placeholder="🔎 Cari barang / brand" oninput="stkIn(\'iq\',this)">':'')+(c.view==='svs'?sel('svb',[['','Semua Sales vs Stock'],['Z','Stok 0 (ada penjualan)'],['L','< 50% (stok menumpuk)'],['M','50–99%'],['H','≥ 100% (laku)']],c.svb||''):'')+(c.view==='dos'?stkDsDropdown(D):'')+(c.view!=='cmp'?'<input class="stk-in" data-focuskey="stkq" value="'+stkEsc(c.q)+'" placeholder="Cari '+(c.view==='aging'?'toko / barang / brand':((c.view==='store'||(c.view==='svs'&&!c.store&&c.svsBy!=='art'))?'toko / area':'barang / brand'))+'" oninput="stkIn(\'q\',this)">':'')+'</div>';
+      +(c.view==='store'?'<input class="stk-in" data-focuskey="stkiq" value="'+stkEsc(c.iq)+'" placeholder="🔎 Cari barang / brand" oninput="stkIn(\'iq\',this)">':'')+(c.view==='svs'?sel('svb',[['','Semua Sales vs Stock'],['Z','Stok 0 (ada penjualan)'],['L','< 50% (stok menumpuk)'],['M','50–99%'],['H','≥ 100% (laku)']],c.svb||''):'')+(c.view==='dos'?stkDsDropdown(D):'')+(c.view!=='cmp'?'<input class="stk-in" data-focuskey="stkq" value="'+stkEsc(c.q)+'" placeholder="Cari '+(c.view==='aging'?'toko / barang / brand':((c.view==='store'||(c.view==='svs'&&!c.store&&c.svsBy!=='art'))?'toko / area':'barang / brand'))+'" oninput="stkIn(\'q\',this)">':'');
     const luD = D.S.date || D.end, luDMY = luD ? luD.split('-').reverse().join('-') : '–';
     const luTxt = luDMY + (D.S.date ? ' · ' + D.S.date + (D.S.time ? ' ' + D.S.time : '') : '');
     const luKpi = '<div class="stk-kpi stk-lu"><div class="stk-kl">LAST UPDATE</div><div class="stk-kv">'+luTxt+'</div></div>';
     body = '<div class="stk-kpis">'+luKpi+kp('Total Stok',fmt(qD+qA)+' unit')+kp('Toko / SKU',D.stores.length+' / '+fmt(D.arts.length))+kp('DOS Device',iD.dos==null?'–':pf(iD.dos)+' hr',iD.c)+kp('DOS Aksesoris',iA.dos==null?'–':pf(iA.dos)+' hr',iA.c)+((c.view==='dos'||c.view==='svs') ? kp('Sales vs Stock','<span style="color:'+stkSvs(qD,sD).c+';">Device '+stkSvs(qD,sD).t+'</span>'+(c.view==='svs'?'':' · <span style="color:'+stkSvs(qA,sA).c+';">Aks. '+stkSvs(qA,sA).t+'</span>')+'') : '')+kp('SKU Kritis / Slow','<span onclick="stkKpiStatus(\'KH\')" title="Klik untuk lihat daftar SKU Kritis" style="cursor:pointer;text-decoration:underline dotted;">'+kritis+'</span> / <span onclick="stkKpiStatus(\'Slow\')" title="Klik untuk lihat daftar SKU Slow" style="cursor:pointer;text-decoration:underline dotted;color:var(--blue);">'+slow+'</span>',kritis?'var(--red)':null)+'</div>'
-      +'<div class="stk-bar">'+tabs+upBtn+'</div>'+ctl+(c.view==='store'?stkViewStore(D):c.view==='dos'?stkViewDos(D):c.view==='svs'?stkViewSvs(D):c.view==='aging'?stkViewAging(D):stkViewCmp(D))
+      +'<div class="stk-bar stk-one">'+tabs+upBtn+ctl+'</div>'+(c.view==='store'?stkViewStore(D):c.view==='dos'?stkViewDos(D):c.view==='svs'?stkViewSvs(D):c.view==='aging'?stkViewAging(D):stkViewCmp(D))
       +'<div class="empty-note x-note">Sumber stok: <b>'+stkEsc(D.S.src||'sheet Stock')+'</b> · Stok per '+formatDateLabelShort(D.S.date||D.end)+(D.S.date?'':' (mengikuti transaksi terakhir)')+' · penjualan '+formatDateLabelShort(D.start)+' – '+formatDateLabelShort(D.end)+' ('+D.days+' hari) · DOS = stok ÷ rata-rata jual per hari'+((c.view==='dos'||c.view==='svs')?' · tab DOS Barang / Sales vs Stock dihitung dari penjualan '+STK_DOS_WIN+' hari · <b>Sales vs Stock</b> = Terjual '+STK_DOS_WIN+' hari &divide; Stok sekarang (&ge;100% = penjualan sudah melebihi stok; &lt;100% = stok lebih besar dari penjualan) · <b>Rotasi</b> = toko yang stoknya lebih dari kebutuhan '+STK_DOS_WIN+' hari penjualan (angka = unit kelebihan yang bisa dipindah ke toko lain; barang tak terjual = seluruh stok)':'')+' · ikut filter Area/Channel/Toko di atas.</div>';
   }
   return '<div class="card'+(state.collapsed[key]?' collapsed':'')+'">'+sectionTitleWithToggle(key,'📦 STOCK MONITORING')+collapsibleBody(key, body)+'</div>';
@@ -11804,7 +11838,7 @@ function payDaily(A){
       const segs = PAY_GROUPS.filter(function(g){ return o.g[g.k]; }).map(function(g){ return '<i style="height:'+(o.g[g.k]/o.v*100)+'%;background:'+g.c+';"></i>'; }).join('');
       return '<div class="pay-day" title="'+payEsc(formatDateLabelShort(d)+' · Rp '+fmt(o.v))+'"><div class="pay-plot"><div class="pay-col" style="height:'+(o.v/mx*100)+'%;">'+segs+'</div></div><b>'+Number(d.slice(8))+'</b></div>';
     }).join('')+'</div>'
-    +'<div class="pay-note">Tertinggi: <b>'+payEsc(formatDateLabelShort(best))+'</b> · Rp '+payRp(A.dy[best].v)+' · rata-rata/hari Rp '+payRp(A.v/days.length)+' ('+days.length+' hari)</div>';
+    +'<div class="pay-note x-note">Tertinggi: <b>'+payEsc(formatDateLabelShort(best))+'</b> · Rp '+payRp(A.dy[best].v)+' · rata-rata/hari Rp '+payRp(A.v/days.length)+' ('+days.length+' hari)</div>';
 }
 function payLegend(){
   return '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--text-mid);margin:2px 0 6px;">'
@@ -11853,7 +11887,7 @@ function payViewSum(A){
   }).join('');
   return kpis+payStackBar(gs.map(function(g){ return {v:A.g[g.k].v, c:g.c, t:g.t}; }), A.v)+payLegend()
     +'<div class="stk-scroll" style="max-height:none;"><table class="stk-tbl pay-tbl"><tr><th style="text-align:left;">Jenis Pembayaran</th><th>Nota</th><th>Value (Rp)</th><th style="text-align:left;">% Value</th><th>Rata² / Nota</th></tr>'+gt+'</table></div>'
-    +'<div class="pay-note">💡 Klik baris jenis pembayaran untuk membuka detail metode dan toko-nya (klik lagi untuk menutup).</div>'
+    +'<div class="pay-note x-note">💡 Klik baris jenis pembayaran untuk membuka detail metode dan toko-nya (klik lagi untuk menutup).</div>'
     +payDaily(A)
     +'<div class="pay-h">🏅 TOP 10 METODE DETAIL</div>'
     +'<div class="stk-scroll" style="max-height:none;"><table class="stk-tbl pay-tbl"><tr><th style="text-align:left;">Metode</th><th>Nota</th><th>Value (Rp)</th><th>% Value</th><th>Toko</th></tr>'+tt+'</table></div>';
@@ -11904,8 +11938,8 @@ function payViewStores(A){
     return h;
   }).join('');
   return payLegend()
-    +'<div class="stk-scroll"><table class="stk-tbl pay-tbl">'+payTh(cols)+totRow+body+'</table></div>'
-    +'<div class="pay-note">💡 '+(mode==='pct'?'Angka = <b>% komposisi payment tiap toko</b> (baris = 100%); ':mode==='val'?'Angka = <b>Rp juta</b> per jenis pembayaran; ':'Angka = <b>jumlah nota</b> per jenis pembayaran; ')+'<b>Qty</b> = jumlah nota per jenis pembayaran (kolom Qty (Nota) = total nota toko); warna makin pekat = porsi makin besar. Dikelompokkan per Area / TSH; klik judul kolom untuk mengurutkan toko di dalam tiap TSH, klik baris toko untuk membedah payment toko itu.</div>';
+    +'<div class="stk-scroll"><table class="stk-tbl pay-tbl pay-dense">'+payTh(cols)+totRow+body+'</table></div>'
+    +'<div class="pay-note x-note">💡 '+(mode==='pct'?'Angka = <b>% komposisi payment tiap toko</b> (baris = 100%); ':mode==='val'?'Angka = <b>Rp juta</b> per jenis pembayaran; ':'Angka = <b>jumlah nota</b> per jenis pembayaran; ')+'<b>Qty</b> = jumlah nota per jenis pembayaran (kolom Qty (Nota) = total nota toko); warna makin pekat = porsi makin besar. Dikelompokkan per Area / TSH; klik judul kolom untuk mengurutkan toko di dalam tiap TSH, klik baris toko untuk membedah payment toko itu.</div>';
 }
 
 function payViewBank(A, rows){
@@ -12059,9 +12093,9 @@ function payInvDetail(view, nm, rows){
   return '<div class="pay-h">'+payDot(g)+'DETAIL '+(g==='cnp'?'CLICK&amp;PICKUP':'TRADE-IN')+' · '+payEsc(String(nm).toUpperCase())+' <a href="#" style="font-size:11px;margin-left:8px;" onclick="event.stopPropagation();payPick(\''+encodeURIComponent(nm)+'\');return false;">🔎 Bedah semua payment toko ini</a></div>'
     +'<div class="stk-scroll" style="max-height:360px;" onclick="event.stopPropagation()"><table class="stk-tbl pay-tbl"><tr><th style="text-align:left;">No. Invoice</th><th>Tanggal</th><th>Qty</th><th>Value Payment (Rp)</th><th style="text-align:left;">Detail Barang</th></tr>'
     +(body || '<tr><td colspan="5" style="text-align:center;color:var(--muted-2);">Tidak ada transaksi</td></tr>')+foot+'</table></div>'
-    +(IX && !(IX && Object.keys(IX.byStore).length) ? '<div class="pay-note">⚠️ Master Data tidak memiliki kolom no. invoice / pos_number, jadi barang tidak bisa dicocokkan.</div>' : '')
-    +(miss && IX ? '<div class="pay-note">'+fmt(miss)+' invoice belum cocok dengan Master Data.'+ex+'</div>' : '')
-    +(fz ? '<div class="pay-note">'+fmt(fz)+' invoice dicocokkan secara perkiraan (akhiran no. invoice, atau toko + tanggal + nilai yang sama), lihat keterangan di kolom Detail Barang.</div>' : '');
+    +(IX && !(IX && Object.keys(IX.byStore).length) ? '<div class="pay-note x-note">⚠️ Master Data tidak memiliki kolom no. invoice / pos_number, jadi barang tidak bisa dicocokkan.</div>' : '')
+    +(miss && IX ? '<div class="pay-note x-note">'+fmt(miss)+' invoice belum cocok dengan Master Data.'+ex+'</div>' : '')
+    +(fz ? '<div class="pay-note x-note">'+fmt(fz)+' invoice dicocokkan secara perkiraan (akhiran no. invoice, atau toko + tanggal + nilai yang sama), lihat keterangan di kolom Detail Barang.</div>' : '');
 }
 
 /* Tab Trade In: hanya metode Trade-In, format pivot TSH/Store (Qty & Value) + pembanding Device dari Master Data */
@@ -12113,7 +12147,7 @@ function payViewTradeIn(A, rows){
     +'<tr><th>Qty</th><th>Value</th><th>Qty</th><th>Value</th><th>% Qty</th><th>% Value</th></tr></thead>';
   const foot = '<tfoot><tr><td>Grand Total</td>'+cells(tot)+'</tr></tfoot>';
   return kpis+'<div class="pay-pvwrap"><table class="pay-pv">'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
-    +'<div class="pay-note">💡 <b>Device</b> = Qty &amp; Value kategori Device dari Master Data pada periode yang sama. <b>Trade-In</b> = jumlah transaksi (Qty) dan nilai (Value, Rp) dengan metode pembayaran Trade-In dari file payment. '
+    +'<div class="pay-note x-note">💡 <b>Device</b> = Qty &amp; Value kategori Device dari Master Data pada periode yang sama. <b>Trade-In</b> = jumlah transaksi (Qty) dan nilai (Value, Rp) dengan metode pembayaran Trade-In dari file payment. '
     +'<b>% Qty</b> = Qty Trade-In ÷ Qty Device, <b>% Value</b> = Value Trade-In ÷ Value Device.'+(hasDev?'':' <b>Master Data belum termuat</b>, jadi kolom Device belum bisa diisi.')+' Klik nama toko untuk melihat no. invoice, qty, value dan detail barangnya.</div>';
 }
 
@@ -12161,7 +12195,7 @@ function payViewCnp(A, rows){
     +'<tr><th>Nota</th><th>Value</th><th>Nota</th><th>Value</th><th>% Nota</th><th>% Value</th></tr></thead>';
   const foot = '<tfoot><tr><td>Grand Total</td>'+cells(tot)+'</tr></tfoot>';
   return kpis+'<div class="pay-pvwrap"><table class="pay-pv">'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
-    +'<div class="pay-note">💡 <b>Click&amp;Pickup</b> = jumlah nota unik dan nilai (Value, Rp) dengan metode pembayaran Click &amp; Pickup (Online) dari file payment, semua toko pada filter aktif. '
+    +'<div class="pay-note x-note">💡 <b>Click&amp;Pickup</b> = jumlah nota unik dan nilai (Value, Rp) dengan metode pembayaran Click &amp; Pickup (Online) dari file payment, semua toko pada filter aktif. '
     +'<b>Total Payment</b> = seluruh pembayaran toko pada periode yang sama. <b>% Nota</b> = Nota C&amp;P ÷ Nota Total Payment, <b>% Value</b> = Value C&amp;P ÷ Value Total Payment. Klik nama toko untuk melihat no. invoice, qty, value dan detail barangnya.</div>';
 }
 
@@ -12231,7 +12265,7 @@ function payViewMeth(A){
     return h;
   }).join('');
   return '<div class="stk-scroll"><table class="stk-tbl pay-tbl"><tr><th style="text-align:left;">Tipe Pembayaran / Metode</th><th>Nota</th><th>Value (Rp)</th><th>% Value</th><th>Toko</th></tr>'+(body||'<tr><td colspan="5" style="text-align:center;color:var(--muted-2);">Tidak ada metode yang cocok</td></tr>')+'</table></div>'
-    +'<div class="pay-note">💡 Klik baris tipe pembayaran (Kartu Kredit, Financing, Trade-In, dst.) untuk membuka rincian metodenya. Kode toko di depan nama issuer digabung otomatis.</div>';
+    +'<div class="pay-note x-note">💡 Klik baris tipe pembayaran (Kartu Kredit, Financing, Trade-In, dst.) untuk membuka rincian metodenya. Kode toko di depan nama issuer digabung otomatis.</div>';
 }
 
 /* Tab By Brand: payment per brand. Data payment tidak punya brand, jadi tiap nota payment dicocokkan ke invoice Master Data
@@ -12341,8 +12375,8 @@ function payViewBrand(A, rows){
   const kpis = '<div class="stk-kpis">'+payKpi('Payment '+(cat||'Semua Kategori'),'Rp '+payRp(D.v))+payKpi('Brand Terdeteksi',fmt(nBr))
     +payKpi('Nota Cocok ke Master Data',fmt(payN(tot.om))+' / '+fmt(payN(tot.o)))+payKpi('% Value Cocok',pf(cov)+'%', cov>=90?'#34D399':cov>=70?'#FBBF24':'#F87171')+'</div>';
   return catBar+kpis+payLegend()
-    +'<div class="stk-scroll"><table class="stk-tbl pay-tbl">'+payTh(cols)+totRow+body+'</table></div>'
-    +'<div class="pay-note">💡 Data payment tidak punya brand maupun kategori, jadi tiap nota dicocokkan ke invoice di Master Data lalu <b>nilai payment nota dibagi ke kategori &amp; brand sesuai proporsi value barang di nota tersebut</b> (<b>estimasi</b>; nota yang isinya satu kategori dan satu brand = akurat). Contoh: nota berisi HP dan casing, payment-nya terbagi ke Device dan Accessories menurut nilai barangnya. '
+    +'<div class="stk-scroll"><table class="stk-tbl pay-tbl pay-dense">'+payTh(cols)+totRow+body+'</table></div>'
+    +'<div class="pay-note x-note">💡 Data payment tidak punya brand maupun kategori, jadi tiap nota dicocokkan ke invoice di Master Data lalu <b>nilai payment nota dibagi ke kategori &amp; brand sesuai proporsi value barang di nota tersebut</b> (<b>estimasi</b>; nota yang isinya satu kategori dan satu brand = akurat). Contoh: nota berisi HP dan casing, payment-nya terbagi ke Device dan Accessories menurut nilai barangnya. '
     +'Pilih kategori di atas (Device, Accessories, dst) untuk melihat payment per brand pada kategori itu; angka kategori berjumlah sama dengan "Semua". '
     +(mode==='pct'?'Angka = <b>% komposisi jenis pembayaran tiap brand</b> (baris = 100%). ':'Angka = <b>Rp juta</b> per jenis pembayaran. ')
     +'Baris <b>'+PAY_NOBR+'</b> (hanya tampil di "Semua") = nota payment yang tidak ditemukan di Master Data'+(tot.fz?' ('+fmt(tot.fz)+' baris dicocokkan secara perkiraan: akhiran no. invoice / tanggal &amp; nilai)':'')+'. Klik baris brand untuk melihat rincian per toko, klik nama toko untuk membedah payment toko itu. Filter Area/Channel/Toko dan rentang tanggal berlaku.</div>';
@@ -12366,24 +12400,25 @@ function renderPaymentCard(d){
   }).join('');
   const sel = function(k, opts, v){ return '<select class="stk-in" onchange="paySet(\''+k+'\',this.value)">'+opts.map(function(o){ return '<option value="'+payEsc(o[0])+'"'+(o[0]===v?' selected':'')+'>'+payEsc(o[1])+'</option>'; }).join('')+'</select>'; };
   const dt = function(k, v){ return '<input class="stk-in" type="date" value="'+(v||'')+'" min="'+P.min+'" max="'+P.max+'" onchange="paySet(\''+k+'\',this.value)">'; };
-  const ctl = '<div class="stk-bar">'+tabs+'</div><div class="stk-bar">'
-    +'<span class="pay-chip" title="Ubah lewat kolom Dari / Sampai di header dashboard">📅 Mengikuti periode dashboard: '+payEsc(formatDateLabelShort(PR.from))+' – '+payEsc(formatDateLabelShort(PR.to))+'</span>'
-    +(state.selectedStore ? '' : mstDD('pay', stores, payS.stores, payS.stores.length ? (payS.stores.length<=2 ? payS.stores.join(', ') : payS.stores.length+' toko dipilih') : 'Semua toko ('+stores.length+')', {t:'mstPayToggle', c:'mstPayClear', a:'mstPayAll'}))
-    +(payS.view==='stores' ? sel('mode', [['pct','Tampil: % komposisi'],['val','Tampil: Rp juta'],['nota','Tampil: jumlah nota']], payS.mode) : '')
-    +(payS.view==='brand' ? sel('mode', [['pct','Tampil: % komposisi'],['val','Tampil: Rp juta']], payS.mode==='nota'?'pct':payS.mode) : '')
-    +(payS.view==='meth' ? '<input class="stk-in" data-focuskey="payq" value="'+payEsc(payS.q)+'" placeholder="🔎 Cari metode / bank" oninput="payIn(\'q\',this)">' : '')
-    +'</div>';
   const scopeBits = [];
   if (state.selectedArea) scopeBits.push('Area '+state.selectedArea);
   if (chainFilterOn()) scopeBits.push('Channel '+state.selectedChains.join(', '));
   if (storeSetOn()) scopeBits.push(state.pickedStores.length+' toko dipilih');
   if (state.selectedStore) scopeBits.push(state.selectedStore);
-  const chips = (payS.stores||[]).map(function(n){ return '<span class="pay-chip">🏬 '+payEsc(n)+' <a href="#" onclick="mstPayToggle(\''+encodeURIComponent(n)+'\');return false;" title="Hapus toko ini dari pilihan">✕</a></span> '; }).join('')
-    +(scopeBits.length ? '<span class="pay-chip">🔎 Mengikuti filter dashboard: '+payEsc(scopeBits.join(' · '))+'</span>' : '');
+  const scopeTxt = scopeBits.join(' · ');
+  const ctl = '<div class="stk-bar pay-oneline">'+tabs
+    +'<span class="pay-chip" title="Ubah lewat kolom Dari / Sampai di header dashboard">📅 Mengikuti periode dashboard: '+payEsc(formatDateLabelShort(PR.from))+' – '+payEsc(formatDateLabelShort(PR.to))+'</span>'
+    +(state.selectedStore ? '' : mstDD('pay', stores, payS.stores, payS.stores.length ? (payS.stores.length<=2 ? payS.stores.join(', ') : payS.stores.length+' toko dipilih') : 'Semua toko ('+stores.length+')', {t:'mstPayToggle', c:'mstPayClear', a:'mstPayAll'}))
+    +(payS.view==='stores' ? sel('mode', [['pct','Tampil: % komposisi'],['val','Tampil: Rp juta'],['nota','Tampil: jumlah nota']], payS.mode) : '')
+    +(payS.view==='brand' ? sel('mode', [['pct','Tampil: % komposisi'],['val','Tampil: Rp juta']], payS.mode==='nota'?'pct':payS.mode) : '')
+    +(payS.view==='meth' ? '<input class="stk-in" data-focuskey="payq" value="'+payEsc(payS.q)+'" placeholder="🔎 Cari metode / bank" oninput="payIn(\'q\',this)">' : '')
+    +(scopeBits.length ? '<span class="pay-chip pay-scope" title="'+payEsc(scopeTxt)+'">🔎 Mengikuti filter dashboard: '+payEsc(scopeTxt)+'</span>' : '')
+    +'</div>';
+  const chips = (payS.stores||[]).map(function(n){ return '<span class="pay-chip">🏬 '+payEsc(n)+' <a href="#" onclick="mstPayToggle(\''+encodeURIComponent(n)+'\');return false;" title="Hapus toko ini dari pilihan">✕</a></span> '; }).join('');
   let main;
   if (!rows.length) main = '<div class="pay-note">Tidak ada transaksi payment pada filter ini.'+(scopeBits.length?' Pastikan kode/nama toko di file payment sama dengan Master Data.':'')+'</div>';
   else main = payS.view==='stores' ? payViewStores(A) : payS.view==='tradein' ? payViewTradeIn(A, rows) : payS.view==='cnp' ? payViewCnp(A, rows) : payS.view==='brand' ? payViewBrand(A, rows) : payS.view==='meth' ? payViewMeth(A) : payViewSum(A);
-  const src = '<div class="pay-note">Sumber: <b>'+payEsc(P.R.file||PAY_FILE)+'</b> · '+payEsc(formatDateLabelShort(PR.from))+' – '+payEsc(formatDateLabelShort(PR.to))+' · '+fmt(rows.length)+' baris payment. Nota dihitung unik per nomor POS (satu nota bisa dibayar dengan beberapa metode, jadi jumlah nota per jenis bisa lebih besar dari total nota).</div>';
+  const src = '<div class="pay-note x-note">Sumber: <b>'+payEsc(P.R.file||PAY_FILE)+'</b> · '+payEsc(formatDateLabelShort(PR.from))+' – '+payEsc(formatDateLabelShort(PR.to))+' · '+fmt(rows.length)+' baris payment. Nota dihitung unik per nomor POS (satu nota bisa dibayar dengan beberapa metode, jadi jumlah nota per jenis bisa lebih besar dari total nota).</div>';
   body = ctl+(chips?'<div class="stk-bar">'+chips+'</div>':'')+main+src;
   return '<div class="card'+(state.collapsed[key]?' collapsed':'')+'">'+sectionTitleWithToggle(key,'💳 PAYMENT ANALYSIS')+collapsibleBody(key,body)+'</div>';
 }
