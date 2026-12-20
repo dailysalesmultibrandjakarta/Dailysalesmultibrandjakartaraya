@@ -6684,7 +6684,7 @@ function renderCategoryDetailStore(d){
     return '<div class="pivot-wrap"><table class="pivot-tbl '+(DEVPV?'pv-hp':'op-tbl cat-uni')+'">'+(DEVPV?'':cg)+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'; // kelas sama dengan Racing Operator: tabel otomatis diperkecil agar semua kolom muat
   }
   // Accessories & Operator: tampilan by Store gaya Tabel Pivot (Device vs kategori, Ar, SoB), hanya baris Store.
-  // Klik toko membuka 👤 By ERO (Sales / SPG) dengan format kolom yang sama, dan 🏷️ By Tipe (Barang Terjual).
+  // Klik toko membuka 👤 By ERO dengan format kolom yang sama, dan 🏷️ By Tipe (Barang Terjual).
   //  - Accessories : Device | Accessories | Medpoin | Ar (Qty Acc / Qty Device) | SoB
   //  - Operator    : Device | Operator | Ar (Qty Operator / Qty Device) | SoB (Value Operator / Value Device)
   const pivMode = cat==='Operator' ? 'op' : (cat==='Repair Contract' ? 'rc' : 'acc');
@@ -6787,7 +6787,7 @@ function renderCategoryDetailStore(d){
     return '<div class="pivot-wrap"><table class="pivot-tbl pv-hp">'+pivHead(grp ? 'TSH / Store' : 'Row Labels')+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
       +'<div class="cat-hint x-note" style="margin-top:4px;">Baris berwarna = total per TSH (area). Klik nama toko untuk melihat rincian By ERO, By Tipe &amp; Top 10 by Tipe.'+(pivMode==='acc' ? arNote : '')+(pivMode==='rc' ? ' Mix RC = Qty Repair Contract per durasi proteksi 1 / 2 / 3 tahun (angka dalam kurung = % dari Qty Repair Contract). Durasi dibaca dari kode produk ADLD12 / ADLD24 / ADLD36 (ADLD24+EW12 dihitung 2 tahun, ADLD36+EW24 dihitung 3 tahun); produk yang kodenya tidak terbaca tidak masuk mix.' : '')+'</div>';
   }
-  // By ERO (Sales / SPG) toko yang diklik: kolom SAMA dengan tampilan by Store di atas.
+  // By ERO toko yang diklik: kolom SAMA dengan tampilan by Store di atas.
   // Operator: kolom "Operator" diganti kolom per provider (Indosat | XL | Telkomsel | Vidio | Vidio Lite); Ar & SoB tetap dihitung dari total Operator.
   function eroPivotOpHtml(){
     const list = (d.catAchvEroByStore||{})[selStore.site_code] || [];
@@ -6829,7 +6829,7 @@ function renderCategoryDetailStore(d){
   const subBulk = (cat==='Repair Contract' && state.catRcTakeOut && state.catStoreSub==='bulk');
   const subInv = (cat==='Device' && state.catStoreSub==='inv');
   const subTabs = selStore ? ('<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 6px;"><span style="font-weight:800;font-size:11px;color:var(--green);">'+escapeHtml(selStore.site_desc)+'</span>'
-    +'<button class="pv-btn'+((subType||subTop||subBulk||subInv)?'':' on')+'" onclick="setCatStoreSub(\'ero\')">👤 By ERO (Sales / SPG)</button>'
+    +'<button class="pv-btn'+((subType||subTop||subBulk||subInv)?'':' on')+'" onclick="setCatStoreSub(\'ero\')">👤 By ERO</button>'
     +'<button class="pv-btn'+(subType?' on':'')+'" onclick="setCatStoreSub(\'type\')">🏷️ By Tipe (Barang Terjual)</button>'
     +(cat==='Repair Contract'&&state.catRcTakeOut?'<button class="pv-btn'+(subBulk?' on':'')+'" onclick="setCatStoreSub(\'bulk\')" title="No invoice borongan (&ge;3 unit Device) yang di-take out di toko ini beserta barang yang dijual">🚫 Invoice Take Out</button>':'')
     +(cat==='Device'?'<button class="pv-btn'+(subInv?' on':'')+'" onclick="setCatStoreSub(\'inv\')" title="Keterangan invoice Tablet, invoice CNP dan invoice yang ada Vidio Lite di toko ini">&#129534; Invoice Tablet, CNP &amp; Vidio Lite</button>':'')
@@ -7440,10 +7440,10 @@ function makeColorScale(vals){
 }
 // ===== Popup Racing Operator: klik nama toko -> By ERO (sales / SPG) & By Tipe (barang terjual) =====
 function selectOpStore(code){
-  state.opSel = (state.opSel===code) ? null : code; state.opSub = 'ero'; render();
+  state.opSel = (state.opSel===code) ? null : code; state.opSub = 'ero'; state.catEroSel = null; render();
   if (state.opSel) setTimeout(function(){ const el = document.getElementById('opStoreBox'); if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth', block:'nearest'}); }, 60);
 }
-function setOpSub(v){ state.opSub = (v==='type') ? 'type' : 'ero'; render(); }
+function setOpSub(v){ state.opSub = (v==='type') ? 'type' : 'ero'; state.catEroSel = null; render(); }
 // recs = daftar transaksi sumber (sudah mengikuti tanggal/periode tabel induknya); provs = batasi provider (null = semua); showProv = kolom per provider di By ERO.
 function opStoreBox(d, store, recs, sub, subFn, opts){
   opts = opts || {};
@@ -7455,7 +7455,7 @@ function opStoreBox(d, store, recs, sub, subFn, opts){
   });
   const isType = (sub==='type');
   const tabs = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 6px;"><span style="font-weight:800;font-size:11px;color:var(--green);">'+escapeHtml(store.site_desc)+'</span>'
-    +'<button class="pv-btn'+(isType?'':' on')+'" onclick="'+subFn+'(\'ero\')">👤 By ERO (Sales / SPG)</button>'
+    +'<button class="pv-btn'+(isType?'':' on')+'" onclick="'+subFn+'(\'ero\')">👤 By ERO</button>'
     +'<button class="pv-btn'+(isType?' on':'')+'" onclick="'+subFn+'(\'type\')">🏷️ By Tipe (Barang Terjual)</button></div>';
   let inner;
   if (!isType){
@@ -7833,7 +7833,8 @@ function renderCategoryOperator(d){
     body += '</tr>';
     if (opSelOn){
       body += '<tr class="ero-expand-row"><td colspan="'+(1+OP_TABLE_GROUPS.length*7)+'" style="padding:0 0 8px 0;text-align:left;white-space:normal;">'
-        + racingOpStoreBox({site_code:r.code, site_desc:r.name}, d.filtered, 'Operator', state.opSub, 'setOpSub', OP_TABLE_GROUPS.map(function(g){ return g.key; }))+'</td></tr>';
+        + racingOpStoreBox({site_code:r.code, site_desc:r.name}, d.filtered, 'Operator', state.opSub, 'setOpSub', OP_TABLE_GROUPS.map(function(g){ return g.key; }), d)+'</td></tr>';
+      if (state.opSub!=='type') body += racingOpEroRows(d, r.code, r.name, factor, r.g, scales);
     }
   });
   let foot = '<tr class="pv-total"><td style="background:var(--sub);">Grand Total</td>';
@@ -8082,7 +8083,7 @@ function renderBrandStorePopup(d){
     }
     return '<div class="cat-ero-box" style="margin:4px 0 0 10px;padding:6px 10px 6px 10px;border-left:3px solid var(--green);"><h4 style="margin-top:4px;">\uD83D\uDCF1 TIPE TERJUAL &ndash; '+escapeHtml(storeName)+' ('+escapeHtml(brand.label)+')</h4>'+inner+'</div>';
   }
-  // By ERO (Sales / SPG) toko yang diklik: penjualan brand ini per sales (Omzet | Qty | Kontribusi), seperti slide OMZET PER KATEGORI.
+  // By ERO toko yang diklik: penjualan brand ini per sales (Omzet | Qty | Kontribusi), seperti slide OMZET PER KATEGORI.
   function eroBoxHtml(code, storeName){
     const er = Object.entries(eroAgg[code]||{}).map(([n,v])=>({n:n, qty:v.qty, omzet:v.omzet})).filter(x=>x.qty>0||x.omzet>0).sort((a,b)=>b.omzet-a.omzet);
     if (!er.length) return '<div class="cat-hint">Belum ada penjualan '+escapeHtml(brand.label)+' di toko ini pada rentang tanggal terpilih.</div>';
@@ -8094,7 +8095,7 @@ function renderBrandStorePopup(d){
   function storeSubHtml(code, storeName){
     const subType = state.brandStoreSub==='type';
     const tabs = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 6px;"><span style="font-weight:800;font-size:11px;color:var(--green);">'+escapeHtml(storeName)+'</span>'
-      +'<button class="pv-btn'+(subType?'':' on')+'" onclick="setBrandStoreSub(\'ero\')">👤 By ERO (Sales / SPG)</button>'
+      +'<button class="pv-btn'+(subType?'':' on')+'" onclick="setBrandStoreSub(\'ero\')">👤 By ERO</button>'
       +'<button class="pv-btn'+(subType?' on':'')+'" onclick="setBrandStoreSub(\'type\')">🏷️ By Tipe (Barang Terjual)</button></div>';
     return '<div class="cat-ero-box" style="margin:4px 0 0 10px;padding:6px 0 2px 10px;border-left:3px solid var(--green);border-top:0;">'+tabs
       +(subType ? typeBoxHtml(code, storeName) : eroBoxHtml(code, storeName))+'</div>';
@@ -9583,7 +9584,7 @@ function openBrandRacing(bk){
 }
 
 // Tampilan racing Boltech = SAMA dengan tampilan awal tombol Repair Contract (SAP CODE | STORE NAME | TARGET | MTD qty/value |
-// EST qty/value | GAP | % | AR Boltech). Klik toko -> By ERO (Sales/SPG) & By Tipe. Periode & target dari sheet "Target Racing".
+// EST qty/value | GAP | % | AR Boltech). Klik toko -> By ERO & By Tipe. Periode & target dari sheet "Target Racing".
 function setRacingBoltView(v){ state.racingBoltView = (v==='insentif') ? 'insentif' : 'aktual'; render(); }
 function setRacingSub(v){ state.racingSub = (v==='type') ? 'type' : 'ero'; render(); }
 /* ===== Skema Racing TecProtec Q4 2026 (Store Leader) =====
@@ -9691,7 +9692,7 @@ function racingBoltechTable(d, c){
   function eroBox(r){
     const subType = state.racingSub==='type';
     const tabs = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 6px;"><span style="font-weight:800;font-size:11px;color:var(--green);">'+escapeHtml(r.name)+'</span>'
-      +'<button class="pv-btn'+(subType?'':' on')+'" onclick="setRacingSub(\'ero\')">👤 By ERO (Sales / SPG)</button>'
+      +'<button class="pv-btn'+(subType?'':' on')+'" onclick="setRacingSub(\'ero\')">👤 By ERO</button>'
       +'<button class="pv-btn'+(subType?' on':'')+'" onclick="setRacingSub(\'type\')">🏷️ By Tipe (Barang Terjual)</button></div>';
     let inner;
     if (!subType){
@@ -9792,21 +9793,61 @@ function backFromRacing(){
   render();
 }
 function setRacingTab(key){ state.racingKey = key; state.racingSel = null; if (state.racingFromBrand){ const it = racingGetItem(key); state.racingFromBrand = (it && it.brand) || String(key).toUpperCase(); } render(); }
+// Baris By ERO di popup Racing Operator per Store: memakai kolom yang SAMA dengan tabel di atasnya
+// (per operator: Target | MTD Qty/Value | Estimasi Qty/Value | GAP | %), jadi otomatis sejajar dengan header.
+// Target per ERO = target toko dibagi jumlah ERO toko tsb (yang punya penjualan operator); GAP & % dihitung dari target itu.
+function racingOpEroRows(d, code, name, factor, sg, scales){
+  const groups = OP_TABLE_GROUPS, ncol = 1+groups.length*7;
+  const m = {};
+  (d.filtered||[]).forEach(function(r){
+    if (r[2]!=='Operator' || (r[1]!==code && r[1]!==name)) return;
+    const g = racingOpProv(r); if (groups.every(function(x){ return x.key!==g; }) || !racingOpCounts(r)) return;
+    const n = String(r[6]==null?'':r[6]).trim() || '-';
+    const o = m[n] || (m[n] = {name:n, g:{}, tot:0});
+    const c = o.g[g] || (o.g[g] = {q:0, v:0});
+    const v = racingOpVal(r); c.q += r[4]; c.v += v; o.tot += v;
+  });
+  const list = Object.keys(m).map(function(k){ return m[k]; }).filter(function(o){ return groups.some(function(g){ const c=o.g[g.key]; return c && (c.q!==0 || c.v!==0); }); }).sort(function(a,b){ return b.tot-a.tot; });
+  if (!list.length) return '<tr class="ero-expand-row"><td colspan="'+ncol+'" style="text-align:left;"><div class="cat-hint">Belum ada data sales untuk toko ini di rentang / periode terpilih.</div></td></tr>';
+  const nE = list.length, EB = 'rgba(56,189,248,.10)'; // latar baris ERO dibedakan dari baris toko
+  return list.map(function(o){
+    const sel = state.catEroSel===o.name;
+    let h = '<tr class="op-ero-row store-row-click'+(sel?' store-row-active':'')+'" data-ero="'+escapeHtml(o.name)+'" onclick="selectCatEro(this.dataset.ero)" title="Klik untuk lihat tipe barang yang dijual ERO ini"><td style="text-align:left;padding-left:22px;font-weight:700;border-left:3px solid #38bdf8;background:'+EB+';color:#7dd3fc;">&#9656; '+escapeHtml(o.name)+'</td>';
+    groups.forEach(function(g){
+      const c = o.g[g.key] || {q:0, v:0};
+      const tm = ((sg && sg[g.key] && sg[g.key].tm) || 0) / nE;
+      const pp = periodPct(tm, c.v, d), hasT = pp.hasTarget;
+      const pct = hasT ? pp.pct : null, bg = (scales && scales[g.key]) ? scales[g.key](pct) : '';
+      const tdE = function(x){ return '<td style="background:'+EB+';font-weight:500;">'+x+'</td>'; };
+      const bgE = bg ? bg.replace('rgb(','rgba(').replace(')',',.42)') : EB; // warna % ERO dibuat lebih lembut dari baris toko
+      h += tdE(hasT ? fmt(pp.target) : '-')+tdE(fmt(c.q))+tdE(fmt(c.v))+tdE(fmt(Math.round(c.q*factor)))+tdE(fmt(pp.compareValue))+tdE(hasT ? fmt(c.v-pp.target) : '-')
+        +'<td style="background:'+bgE+';font-weight:700;">'+(pct===null?'-':fmtPct(pct))+'</td>';
+    });
+    h += '</tr>';
+    if (sel) h += '<tr class="ero-expand-row"><td colspan="'+ncol+'" style="padding:0 0 8px 0;text-align:left;white-space:normal;">'+eroTypeBoxGen(d, code, name, o.name, 'Operator')+'</td></tr>';
+    return h;
+  }).join('');
+}
 // Kotak rincian toko untuk Racing Operator (Indosat / XL / Telkomsel): tampilan SAMA dengan kotak rincian racing Boltech
 // (By ERO: # | Nama Sales | Omzet | Qty | Kontribusi, By Tipe: # | Tipe / Nama Barang | Qty | Value | Kontribusi).
-function racingOpStoreBox(store, recs, label, sub, subFn, provs){
+function racingOpStoreBox(store, recs, label, sub, subFn, provs, d){
   sub = sub || state.racingSub; subFn = subFn || 'setRacingSub';
   const subType = sub==='type';
+  const opEro = !!provs && !!d && !subType; // Racing Operator per Store: By ERO tampil sama dengan By ERO kategori Operator
   const rows = (recs||[]).filter(function(r){
     if (r[1]!==store.site_code && r[1]!==store.site_desc) return false;
     if (provs){ if (r[2]!=='Operator' || provs.indexOf(racingOpProv(r))===-1 || !racingOpCounts(r)) return false; }
     return true;
   });
   const tabs = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 6px;"><span style="font-weight:800;font-size:11px;color:var(--green);">'+escapeHtml(store.site_desc)+'</span>'
-    +'<button class="pv-btn'+(subType?'':' on')+'" onclick="'+subFn+'(\'ero\')">👤 By ERO (Sales / SPG)</button>'
-    +'<button class="pv-btn'+(subType?' on':'')+'" onclick="'+subFn+'(\'type\')">🏷️ By Tipe (Barang Terjual)</button></div>';
+    +'<button class="pv-btn'+(subType?'':' on')+'" onclick="'+subFn+'(\'ero\')">👤 By ERO</button>'
+    +'<button class="pv-btn'+(subType?' on':'')+'" onclick="'+subFn+'(\'type\')">🏷️ By Tipe (Barang Terjual)</button>'
+    +(opEro?'<span style="font-size:10px;color:var(--muted);">👆 Klik nama ERO untuk lihat tipe yang dijual di kategori ini</span>':'')+'</div>'
+    ;
   let inner;
-  if (!subType){
+  if (opEro){
+    inner = ''; // baris By ERO dirender di tabel induk agar kolomnya sejajar dengan header
+  } else if (!subType){
     const m = {};
     rows.forEach(function(r){
       const n = String(r[6]==null?'':r[6]).trim() || '-';
