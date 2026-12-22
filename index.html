@@ -1054,7 +1054,7 @@ async function sbFetch(name){
   try{ Object.keys(localStorage).forEach(function(k){ if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k); }); }catch(e){}
   sbClient = window.supabase.createClient(SB_URL, SB_KEY, {auth:{persistSession:false}});
   /* ===== LOGOUT OTOMATIS bila tidak dipakai ===== */
-  const IDLE_MS = 30 * 60 * 1000;         // 30 menit
+  const IDLE_MS = 12 * 60 * 60 * 1000;    // 12 jam
   const IDLE_KEY = 'sb_last_activity';
   let mem = 0, active = false, leaving = false;
   function lastSeen(){ try{ return Number(localStorage.getItem(IDLE_KEY)) || mem; }catch(e){ return mem; } }
@@ -1072,7 +1072,7 @@ async function sbFetch(name){
   setInterval(check, 5000);
   document.addEventListener('visibilitychange', check);
   window.addEventListener('pageshow', check);
-  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 30 menit tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
+  try{ if (sessionStorage.getItem('sb_reason') === 'idle'){ msg('Anda keluar otomatis karena 12 jam tidak digunakan. Silakan masuk lagi.'); sessionStorage.removeItem('sb_reason'); } }catch(e){}
   function open(session){
     touch(); active = true;
     sbIsAdmin = !!(session.user.app_metadata && session.user.app_metadata.role === 'admin');
@@ -1993,7 +1993,7 @@ let state = {
   vlInvOpen: false, vlInvFilter: 'all', devInvFilter: 'all', // tombol 🧾 Invoice Vidio Lite di By ERO Operator
   vlMode: 'real', // Vidio Lite di slide Handphone by Store: 'real' (Qty Vidio Lite / Qty Device) | 'adj' (Tablet di-take out, 1 invoice = 1 Device)
   catSimOn: false, catSimStore: null, catSimMode: 'ar', simByTsh: false, opSimPct: 100, opSimSel: 1, catSimTarget: {Accessories:150, Operator:25}, rcSimOn: false, rcSimTarget: 0, rcSimTgt: {}, rcSimMode: 'ar', rcSimPct: 0, // Simulasi Target AR Repair Contract (tombol 🎯 di popup Repair Contract by Store)
-  catRcTakeOut: false, // true = rincian Repair Contract TANPA unit Device/CE borongan (satu invoice berisi >=3 unit Device/handphone; RC tetap dihitung)
+  catAccTakeOut: false, perfSimOn: false, perfSimTarget: 90, catRcTakeOut: false, // true = rincian Repair Contract TANPA unit Device/CE borongan (satu invoice berisi >=3 unit Device/handphone; RC tetap dihitung)
   catOpView: 'racing', biLo: 3, biHi: null, biStore: null, biBrSel: [], biSort: 'tot', biInvF: 'all', biView: 'main', biQ: '', biBrand: '', biListRange: false, biTypeOpen: false, // popup Racing Operator: tampilan 'racing' | 'bi' (HP Bebas Internet per area & range harga)
   catOpOpen: false, // true = popup Tabel Operator (XL / Indosat / Telkomsel per toko: Target, MTD, Estimasi, GAP, %) terbuka
   topEroSel: null, // nama ERO yang diklik di slide TOP 10 BY ERO -> menampilkan top 10 penjualan ERO tsb
@@ -3296,7 +3296,7 @@ function toggleCategoryDetail(cat){
   // rincian by Store/by ERO tetap bisa dibuka lewat tombol "Rincian" di popup pivot.
   // (dinonaktifkan) Accessories & Repair Contract kini membuka popup rincian yang sama dengan Laptop; Tabel Pivot tetap bisa dibuka lewat tombol "📊 Tabel Pivot".
   state.catTopOpen = false;
-  state.catPivotOpen = false; state.catOpOpen = false; state.catRcTakeOut = false; state.catSimOn = false; state.catSimStore = null; state.catSimMode = 'ar'; state.catDetailKey = (state.catDetailKey===cat) ? null : cat; state.catDetailStore = null; state.catDetailView = 'store'; state.catTypeQ = ''; render(); }
+  state.catPivotOpen = false; state.catOpOpen = false; state.catRcTakeOut = false; state.catAccTakeOut = false; state.catSimOn = false; state.catSimStore = null; state.catSimMode = 'ar'; state.catDetailKey = (state.catDetailKey===cat) ? null : cat; state.catDetailStore = null; state.catDetailView = 'store'; state.catTypeQ = ''; render(); }
 // Popup Top 15 barang Accessories terlaris area Jakpus 2: dibuka lewat tombol 🏅 Top 15 (di sebelah 📊 By ERO), cara kerja sama dengan By ERO.
 function openCatTop(){ state.catTopSel = null; state.catTopBy = 'qty'; state.catTopOpen = true; state.catPivotOpen = false; state.catOpOpen = false; state.catDetailKey = null; state.catDetailStore = null; render(); }
 function closeCatTop(){ state.catTopOpen = false; state.catTopSel = null; render(); }
@@ -3326,6 +3326,58 @@ let _catFitTimer = null;
 window.addEventListener('resize', function(){ clearTimeout(_catFitTimer); _catFitTimer = setTimeout(fitCatPopupTables, 150); });
 function openCatOperator(){ state.catOpView = 'racing'; state.opSel = null; state.racingSel = null; state.catOpOpen = true; state.catPivotOpen = false; state.catDetailKey = null; state.catDetailStore = null; render(); }
 function toggleRcTakeOut(){ state.catRcTakeOut = !state.catRcTakeOut; render(); }
+function takeOutOn(cat){ return cat==='Repair Contract' ? state.catRcTakeOut : (cat==='Accessories' ? state.catAccTakeOut : false); }
+function toggleAccTakeOut(){ state.catAccTakeOut = !state.catAccTakeOut; render(); }
+function togglePerfSim(){ state.perfSimOn = !state.perfSimOn; if (state.perfSimOn) state.collapsed['store'] = false; render(); }
+function setPerfSimTarget(v){ const n = parseFloat(String(v).replace(',','.')); if (isFinite(n) && n>0 && n<=500) state.perfSimTarget = n; render(); }
+// Simulasi kejar estimasi: berapa value lagi per toko agar achievement akhir bulan = target % dari Target ROFO.
+function perfSimHtml(list, remDays){
+  if (!state.perfSimOn) return '';
+  const p = state.perfSimTarget || 90;
+  const n = v => Math.round(v||0).toLocaleString('id-ID');
+  const rows = list.filter(function(r){ return r.hasTarget; });
+  const calc = function(r){
+    const goal = r.target*p/100, need = Math.max(0, goal - r.mtdVal), extra = Math.max(0, goal - r.estVal);
+    return {goal:goal, need:need, sim:Math.max(r.estVal, goal), day: remDays>0 ? need/remDays : null};
+  };
+
+  const HB = 'background:#1f2f5f;color:#ffffff;';
+  const pcl = v => v<90 ? 'sp-r' : (v<100 ? 'sp-y' : 'sp-g');
+  const sum = function(arr){
+    const t = {target:0, mtdVal:0, estVal:0, need:0, sim:0};
+    arr.forEach(function(r){ const c = calc(r); t.target+=r.target; t.mtdVal+=r.mtdVal; t.estVal+=r.estVal; t.need+=c.need; t.sim+=c.sim; });
+    t.day = remDays>0 ? t.need/remDays : null; return t;
+  };
+  const cells = function(r, c, attr){
+    const td = '<td'+(attr||'')+'>';
+    const pct = function(v){ if (!(r.target>0)) return '<td>-</td>'; const x = v/r.target*100; return '<td class="'+pcl(x)+'" style="font-weight:800;">'+fmtPct(x)+'</td>'; };
+    return td+n(r.target)+'</td>'+td+n(r.mtdVal)+'</td>'+td+n(r.estVal)+'</td>'+pct(r.estVal)+td+n(c.sim)+'</td>'+pct(c.sim)
+      +td+(c.need>0 ? n(c.need) : '✔')+'</td>'+td+(c.need>0 && c.day!==null ? n(c.day) : '-')+'</td>';
+  };
+  // Kekurangan dijumlahkan per toko, jadi kelebihan satu toko tidak menutup kekurangan toko lain.
+  const storeTr = function(r){ return '<tr><td>'+escapeHtml(sapCodeOf(r.name))+'</td><td class="cat-nm" style="font-weight:800;color:var(--text-strong);">'+escapeHtml(r.name)+'</td>'+cells(r, calc(r))+'</tr>'; };
+  const grp = racingGroupByArea(rows, function(r){ return r.name; });
+  let body = '';
+  if (grp) grp.forEach(function(g){
+    const gl = g.idx.map(function(i){ return rows[i]; }), t = sum(gl);
+    body += '<tr class="area-hdr"><td></td><td class="cat-nm" style="text-align:left;">'+racingAreaLabel(g)+'</td>'+cells(t, t)+'</tr>' + gl.map(storeTr).join('');
+  });
+  else body = rows.map(storeTr).join('');
+  const tot = sum(rows);
+  const head = '<thead><tr><th>SAP CODE</th><th class="cat-nm">STORE NAME</th>'
+    +['TARGET','MTD VALUE','EST SEKARANG','% SEKARANG','EST SIMULASI','% SIMULASI','ANGKA DIBUTUHKAN','DAILY'].map(function(h){ return '<th style="'+HB+'">'+h+'</th>'; }).join('')+'</tr></thead>';
+  const foot = '<tfoot><tr><td style="background:var(--sub);"></td><td class="cat-nm" style="background:var(--sub);">GRAND TOTAL</td>'+cells(tot, tot, ' class="sp-fs" style="'+HB+'font-weight:800;"')+'</tr></tfoot>';
+  return '<div class="cat-overlay" onclick="if(event.target===this)togglePerfSim()">'
+    +'<style>.cat-detail.sim-full{box-sizing:border-box;width:100vw!important;max-width:100vw!important;height:100vh;height:100dvh;max-height:100dvh!important;margin:0!important;border-radius:0!important;overflow:auto;padding:10px!important;}.sim-full .store-perf{overflow:visible!important;max-height:none!important;}.sim-full .store-perf-tbl{width:100%!important;min-width:0!important;table-layout:auto;font-size:clamp(8px,.82vw,13px)!important;}.sim-full .store-perf-tbl th,.sim-full .store-perf-tbl td{position:static!important;min-width:0!important;padding:4px 3px!important;white-space:nowrap;}.sim-full .store-perf-tbl th,.sim-full .store-perf-tbl td.cat-nm{white-space:normal!important;}</style><div class="cat-detail sim-full">'
+    +'<div class="cat-detail-title"><span>🎯 Simulasi kejar estimasi</span><span class="x cap-hide" onclick="togglePerfSim()" title="Tutup">&#10005; Tutup</span></div>'
+    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;">'
+    +'<label style="font-size:11px;">Target estimasi <input type="number" min="1" max="500" step="1" value="'+p+'" style="width:64px;" onchange="setPerfSimTarget(this.value)"> %</label>'
+    +'<span style="font-size:11px;">Sisa '+remDays+' hari</span></div>'
+    +(rows.length ? '<div class="achv-table-wrap store-perf"><table class="store-perf-tbl" style="font-size:11px;">'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
+      : '<div class="cat-hint">Belum ada toko yang punya target.</div>')
+    +'<div class="cat-hint x-note" style="margin-top:4px;">Est Simulasi = minimal '+p+'% dari target (toko yang estimasinya sudah lebih tinggi tetap). Angka Dibutuhkan = Target '+p+'% &minus; MTD, dihitung per toko. Daily = Angka Dibutuhkan &divide; sisa hari.</div>'
+    +'</div></div>';
+}
 function toggleRcSim(){ state.catSimStore = null; state.rcSimOn = !state.rcSimOn; render(); }
 function setRcSimTgt(code, v){ if (!state.rcSimTgt) state.rcSimTgt = {}; const n = parseFloat(String(v).replace(/\./g,'').replace(',','.')); if (String(v).trim()==='' || !isFinite(n)) delete state.rcSimTgt[code]; else state.rcSimTgt[code] = Math.max(0,n); render(); }
 function setRcSimMode(m){ state.rcSimMode = (m==='val') ? 'val' : 'ar'; render(); }
@@ -5822,7 +5874,7 @@ function computeDerived(){
     const _byDesc = {}; stores.forEach(st=>{ _byDesc[st.site_desc]=st; });
     // Take out borongan (Repair Contract): invoice (per toko + nomor invoice) yang berisi >=3 unit Device (handphone) dikeluarkan seluruhnya dari hitungan.
     let _catRecs = filtered;
-    if (state.catRcTakeOut && (state.catDetailKey==='Repair Contract' || (state.catPivotOpen && state.catPivotMode==='rc'))){
+    if ((state.catRcTakeOut && (state.catDetailKey==='Repair Contract' || (state.catPivotOpen && state.catPivotMode==='rc'))) || (state.catAccTakeOut && state.catDetailKey==='Accessories')){
       const _dvInv = {}, _bulk = {};
       filtered.forEach(r=>{ if (r[2]==='Device' && r[11]){ const k = r[1]+'\u0001'+r[11]; _dvInv[k] = (_dvInv[k]||0) + (r[4]||0); } });
       Object.keys(_dvInv).forEach(k=>{ if (_dvInv[k]>=3) _bulk[k] = true; });
@@ -6854,18 +6906,19 @@ function renderCategoryDetailStore(d){
     return '<div class="pivot-wrap"><table class="pivot-tbl pv-hp">'+pivHead('Nama Sales (ERO)')+'<tbody>'+body+'</tbody>'+foot+'</table></div>';
   }
   const achvMapNew = d.catAchvByStore || {};
+  const accTkNote = (cat==='Accessories' && state.catAccTakeOut) ? ' <b>Take out borongan aktif:</b> unit Device dan CE pada invoice berisi 3 unit Device ke atas dikeluarkan dari hitungan AR dan SOB; Accessories di invoice tsb tetap dihitung.' : '';
   const arNote = cat==='Accessories'
-    ? ' AR Aksesoris = Qty Accessories (hanya transaksi bernilai &gt; Rp10.000) &divide; Qty Device. SOB Aksesoris = value Accessories (semua transaksi) &divide; value semua kategori (hijau &ge;6% = target tercapai, merah &lt;6%). Warna AR Aksesoris: hijau &ge;150%, kuning &ge;100%, merah &lt;100%. Tampilan by Store: kolom Qty &amp; Value Device saja; Medpoin = tipe aksesoris Medpoin (value dari total_nett_amount_with_tax).'
+    ? accTkNote+' AR Aksesoris = Qty Accessories (hanya transaksi bernilai &gt; Rp10.000) &divide; Qty Device. SOB Aksesoris = value Accessories (semua transaksi) &divide; value semua kategori (hijau &ge;6% = target tercapai, merah &lt;6%). Warna AR Aksesoris: hijau &ge;150%, kuning &ge;100%, merah &lt;100%. Tampilan by Store: kolom Qty &amp; Value Device saja; Medpoin = tipe aksesoris Medpoin (value dari total_nett_amount_with_tax).'
     : (cat==='Operator' ? ' Tampilan by Store Operator: Ar = Qty Operator &divide; Qty Device, SoB = Value Operator &divide; Value Device (Operator = hanya Indosat, XL, Telkomsel; Value Operator = kolom price). Warna Ar: hijau &ge;25%, kuning &ge;20%, merah &lt;20% (sama dengan Repair Contract). Warna SoB: hijau &ge;50%, kuning &ge;20%, merah &lt;20%.'
     : cat==='Repair Contract' ? ' AR Boltech = Qty Repair Contract (semua transaksi) &divide; (Qty Device + Qty CE). Warna AR Boltech: hijau &ge;25%, kuning &ge;20%, merah &lt;20%.'+(state.catRcTakeOut?' <b>Take out borongan aktif:</b> unit Device dan CE pada invoice yang berisi 3 unit Device (handphone) ke atas dikeluarkan dari penyebut AR/SoB. Repair Contract pada invoice tsb tetap dihitung.':'') : '');
   const subTop = (cat==='Accessories' && state.catStoreSub==='top');
   const subType = state.catStoreSub==='type';
-  const subBulk = (cat==='Repair Contract' && state.catRcTakeOut && state.catStoreSub==='bulk');
+  const subBulk = (takeOutOn(cat) && state.catStoreSub==='bulk');
   const subInv = (cat==='Device' && state.catStoreSub==='inv');
   const subTabs = selStore ? ('<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 6px;"><span style="font-weight:800;font-size:11px;color:var(--green);">'+escapeHtml(selStore.site_desc)+'</span>'
     +'<button class="pv-btn'+((subType||subTop||subBulk||subInv)?'':' on')+'" onclick="setCatStoreSub(\'ero\')">👤 By ERO</button>'
     +'<button class="pv-btn'+(subType?' on':'')+'" onclick="setCatStoreSub(\'type\')">🏷️ By Tipe (Barang Terjual)</button>'
-    +(cat==='Repair Contract'&&state.catRcTakeOut?'<button class="pv-btn'+(subBulk?' on':'')+'" onclick="setCatStoreSub(\'bulk\')" title="No invoice borongan (&ge;3 unit Device) yang di-take out di toko ini beserta barang yang dijual">🚫 Invoice Take Out</button>':'')
+    +(takeOutOn(cat)?'<button class="pv-btn'+(subBulk?' on':'')+'" onclick="setCatStoreSub(\'bulk\')" title="No invoice borongan (&ge;3 unit Device) yang di-take out di toko ini beserta barang yang dijual">🚫 Invoice Take Out</button>':'')
     +(cat==='Device'?'<button class="pv-btn'+(subInv?' on':'')+'" onclick="setCatStoreSub(\'inv\')" title="Keterangan invoice Tablet, invoice CNP dan invoice yang ada Vidio Lite di toko ini">&#129534; Invoice Tablet, CNP &amp; Vidio Lite</button>':'')
     +(cat==='Accessories'?'<button class="pv-btn'+(subTop?' on':'')+'" onclick="setCatStoreSub(\'top\')" title="10 tipe barang Accessories paling banyak terjual di toko ini">🏅 Top 10 by Tipe</button>':'')+((subType||subTop||subBulk||subInv)?'':'<span style="font-size:10px;color:var(--muted);">👆 Klik nama ERO untuk lihat tipe yang dijual di kategori ini</span>')+'</div>') : '';
   // Repair Contract: By ERO tampil seperti Tabel Pivot (Device Qty/Value | Repair Contract Qty/Value | Ar | SoB) + kolom Lost
@@ -6911,7 +6964,7 @@ function renderCategoryDetailStore(d){
     : '';
   return '<div class="cat-overlay" onclick="if(event.target===this)toggleCategoryDetail(\'\')">'
     +'<div class="cat-detail">'
-    +'<div class="cat-detail-title"><span>Pencapaian '+escapeHtml(label)+' &ndash; by Store'+(selStore?' &rsaquo; by ERO':'')+(cat==='Repair Contract'&&state.catRcTakeOut?' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa invoice borongan (&ge;3 HP)</span>':'')+'</span><span style="display:flex;gap:6px;align-items:center;"><span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'+(cat==='Repair Contract'?'<span class="x" style="border:1px solid var(--border);'+(state.rcSimOn?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleRcSim()" title="Simulasi: Qty & Value Repair Contract yang dibutuhkan untuk mencapai target AR (bisa diisi bebas)">\uD83C\uDFAF Simulasi AR</span>':'')+(cat==='Repair Contract'?'<span class="x" style="border:1px solid var(--border);'+(state.catRcTakeOut?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleRcTakeOut()" title="Take out borongan: unit Device & CE pada invoice berisi 3 unit Device (handphone) ke atas dikeluarkan dari penyebut AR Repair Contract (RC tetap dihitung)'+(state.catRcTakeOut?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>':'')+((cat==='Accessories'||cat==='Operator')?'<span class="x" style="border:1px solid var(--border);'+(state.catSimOn?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleCatSim()" title="'+(cat==='Operator'?'Simulasi: Qty & Value Operator yang dibutuhkan untuk mencapai Target Value (bisa pilih By Store / By TSH)':'Simulasi: Qty & Value Accessories yang dibutuhkan untuk mencapai target AR (bisa diisi bebas)')+'">\uD83C\uDFAF Simulasi '+(cat==='Operator'?'Value':'AR')+'</span>':'')+(cat==='Operator'?'<span class="x" style="border:1px solid var(--border);" onclick="openCatOperator()" title="Racing Operator (XL / Indosat / Telkomsel) per toko">🏁 Racing</span>':'')+(RACING_CAT_KEY[cat] && state.raw && state.raw.racing ? '<span class="x" style="border:1px solid var(--border);" onclick="openRacing(\''+RACING_CAT_KEY[cat]+'\',\''+cat+'\')" title="Pencapaian racing by Store">🏁 Racing</span>' : '')+(cat==='Accessories'?'<span class="x" style="border:1px solid var(--border);" onclick="openCatTop()" title="Top 15 barang Accessories paling banyak terjual">🏅 Top 15</span>':'')+(hasCatPivot(cat)?'<span class="x" style="border:1px solid var(--border);" onclick="openCatPivot(\''+catPivotModeOf(cat)+'\',null,\''+cat+'\')" title="Tampilkan sebagai tabel pivot Store + ERO">📊 By ERO</span>':'')+'<span class="x" onclick="toggleCategoryDetail(\'\')" title="Tutup (Esc)">✕ Tutup</span></span></div>'
+    +'<div class="cat-detail-title"><span>Pencapaian '+escapeHtml(label)+' &ndash; by Store'+(selStore?' &rsaquo; by ERO':'')+(takeOutOn(cat)?' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa invoice borongan (&ge;3 HP)</span>':'')+'</span><span style="display:flex;gap:6px;align-items:center;"><span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'+(cat==='Repair Contract'?'<span class="x" style="border:1px solid var(--border);'+(state.rcSimOn?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleRcSim()" title="Simulasi: Qty & Value Repair Contract yang dibutuhkan untuk mencapai target AR (bisa diisi bebas)">\uD83C\uDFAF Simulasi AR</span>':'')+(cat==='Accessories'?'<span class="x" style="border:1px solid var(--border);'+(state.catAccTakeOut?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleAccTakeOut()" title="Take out borongan: unit Device pada invoice berisi 3 unit Device (handphone) ke atas dikeluarkan dari penyebut AR Accessories (Accessories tetap dihitung)'+(state.catAccTakeOut?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>':'')+(cat==='Repair Contract'?'<span class="x" style="border:1px solid var(--border);'+(state.catRcTakeOut?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleRcTakeOut()" title="Take out borongan: unit Device & CE pada invoice berisi 3 unit Device (handphone) ke atas dikeluarkan dari penyebut AR Repair Contract (RC tetap dihitung)'+(state.catRcTakeOut?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>':'')+((cat==='Accessories'||cat==='Operator')?'<span class="x" style="border:1px solid var(--border);'+(state.catSimOn?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleCatSim()" title="'+(cat==='Operator'?'Simulasi: Qty & Value Operator yang dibutuhkan untuk mencapai Target Value (bisa pilih By Store / By TSH)':'Simulasi: Qty & Value Accessories yang dibutuhkan untuk mencapai target AR (bisa diisi bebas)')+'">\uD83C\uDFAF Simulasi '+(cat==='Operator'?'Value':'AR')+'</span>':'')+(cat==='Operator'?'<span class="x" style="border:1px solid var(--border);" onclick="openCatOperator()" title="Racing Operator (XL / Indosat / Telkomsel) per toko">🏁 Racing</span>':'')+(RACING_CAT_KEY[cat] && state.raw && state.raw.racing ? '<span class="x" style="border:1px solid var(--border);" onclick="openRacing(\''+RACING_CAT_KEY[cat]+'\',\''+cat+'\')" title="Pencapaian racing by Store">🏁 Racing</span>' : '')+(cat==='Accessories'?'<span class="x" style="border:1px solid var(--border);" onclick="openCatTop()" title="Top 15 barang Accessories paling banyak terjual">🏅 Top 15</span>':'')+(hasCatPivot(cat)?'<span class="x" style="border:1px solid var(--border);" onclick="openCatPivot(\''+catPivotModeOf(cat)+'\',null,\''+cat+'\')" title="Tampilkan sebagai tabel pivot Store + ERO">📊 By ERO</span>':'')+'<span class="x" onclick="toggleCategoryDetail(\'\')" title="Tutup (Esc)">✕ Tutup</span></span></div>'
     +(cat==='Repair Contract' && state.rcSimOn ? rcSimHtml(d) : '')
     +((cat==='Accessories'||cat==='Operator') && state.catSimOn ? catSimHtml(d, cat, storeRows) : '')
     +((cat==='Repair Contract' && state.rcSimOn) || ((cat==='Accessories'||cat==='Operator') && state.catSimOn) ? '' : (function(){ return '<h4>🏬 BY STORE</h4>'
@@ -10456,6 +10509,7 @@ function renderStoreSection(d){
   const collapsed = !!state.collapsed[key];
   const EN_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   let table;
+  let perfSim = '';
   if (!state.raw || d.filteredStores.length===0){
     const cols0 = ['SAP Code','Store Name','Target','MTD Qty','MTD Value','Est Qty','Est Value','% MTD Rofo','% Est Rofo','Gap Target','Daily Sales'];
     table = emptyStateTable(cols0, 'Belum ada data ROFO (0) &ndash; upload master data untuk mengisi otomatis');
@@ -10504,6 +10558,7 @@ function renderStoreSection(d){
         mom: pm>0 ? (estVal/pm-1)*100 : null, yoy: ly>0 ? (estVal/ly-1)*100 : null,
         gapT:gapT, daily: remDays>0 ? gapT/remDays : null, hasTarget: target>0});
     });
+    perfSim = perfSimHtml(rofoRows, remDays);
     // Urutkan sesuai kolom yang diklik (state.storePerfSort). Toko tanpa target / tanpa nilai selalu di paling bawah.
     if (state.storePerfSort && state.storePerfSort.col){
       const spCol = {pctMtd:'pctMtd', pctEst:'pctEst', gapT:'gapT', daily:'daily'}[state.storePerfSort.col];
@@ -10595,8 +10650,8 @@ function renderStoreSection(d){
     +'<div class="empty-note x-note">💡 Klik nama toko untuk fokus seluruh dashboard ke toko itu saja. Klik lagi untuk membatalkan filter. % MTD Rofo = MTD Value &divide; Target; Gap Target = Target &minus; MTD; Daily Sales = Gap Target &divide; sisa hari ('+remDays+' hari). Baris TOTAL = jumlah semua toko yang tampil. Pill % : hijau &ge;100%, kuning 75&ndash;100%, merah &lt;75%. Klik header % MTD ROFO / % EST ROFO / GAP TARGET / DAILY SALES untuk mengurutkan dari terbesar ke terkecil (klik lagi untuk sebaliknya).</div>';
   }
   return '<div class="card'+(collapsed?' collapsed':'')+'">'
-    +sectionTitleWithToggle(key, '🏬 PERFORMANCE STORE', (state.locked ? '' : '<button class="btn'+(state.editing?' active':'')+'" onclick="toggleEditing()">'+(state.editing?'✓ Selesai Isi Target':'✎ Isi / Edit Target')+'</button>'))
-    +collapsibleBody(key, table+renderStoreHpPopup(d))
+    +sectionTitleWithToggle(key, '🏬 PERFORMANCE STORE', '<button class="btn'+(state.perfSimOn?' active':'')+'" onclick="togglePerfSim()" title="Simulasi Target" aria-label="Simulasi Target">🎯</button>'+(state.locked ? '' : '<button class="btn'+(state.editing?' active':'')+'" onclick="toggleEditing()">'+(state.editing?'✓ Selesai Isi Target':'✎ Isi / Edit Target')+'</button>'))
+    +collapsibleBody(key, perfSim+table+renderStoreHpPopup(d))
   +'</div>';
 }
 
