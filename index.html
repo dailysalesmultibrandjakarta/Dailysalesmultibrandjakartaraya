@@ -11817,12 +11817,12 @@ function payRange(){ // rentang tanggal payment = rentang tanggal header dashboa
   const P = payPrep();
   return {from: state.dateFrom || (P?P.min:''), to: state.dateTo || (P?P.max:'')};
 }
-function payRows(){
+function payRows(rgAlt){
   const P = payPrep(); if (!P) return [];
   const f = state.rawFull, c2n = payCodeNames(), scope = payScopeSet();
-  const rg = payRange(), from = rg.from, to = rg.to;
+  const rg = rgAlt || payRange(), from = rg.from, to = rg.to;
   const sig = [P.R.rows.length, from, to, payS.noOther?1:0, (payS.stores||[]).join(','), state.selectedArea, (state.selectedChains||[]).join(','), state.selectedStore, f?(f.stores||[]).length:0].join('|');
-  if (payS.memo && payS.memo.R===P.R && payS.memo.sig===sig) return payS.memo.rows;
+  if (!rgAlt && payS.memo && payS.memo.R===P.R && payS.memo.sig===sig) return payS.memo.rows;
   const out = [];
   P.R.rows.forEach(function(r){
     if (r[0]<from || r[0]>to) return;
@@ -11833,7 +11833,7 @@ function payRows(){
     if (payS.stores && payS.stores.length && payS.stores.indexOf(nm)<0) return;
     out.push({d:r[0], code:code, nm:nm, o:r[2], alt:r[5]||'', a:r[4], g:cl.g, lab:cl.lab, acq:cl.acq, t:cl.tenor, sub:cl.sub, prov:cl.prov});
   });
-  payS.memo = {R:P.R, sig:sig, rows:out};
+  if (!rgAlt) payS.memo = {R:P.R, sig:sig, rows:out};
   return out;
 }
 function payAgg(rows){
@@ -12373,6 +12373,47 @@ function payBrandCalc(rows){
   payS.brMemo = {rows:rows, ix:IX, res:res};
   return res;
 }
+/* Panah naik/turun tab By Brand: periode aktif vs tanggal yang sama bulan sebelumnya */
+function payPrevRange(){
+  const P = payPrep(), rg = payRange();
+  if (!P || !rg.from || !rg.to || rg.from.slice(0,7)!==rg.to.slice(0,7)) return null; // lebih dari 1 bulan: tanpa panah
+  const two = function(n){ return (n<10?'0':'')+n; };
+  const y = +rg.to.slice(0,4), m = +rg.to.slice(5,7), py = m===1 ? y-1 : y, pm = m===1 ? 12 : m-1;
+  const dim = new Date(py, pm, 0).getDate(), d1 = +rg.from.slice(8,10), d2 = +rg.to.slice(8,10);
+  const full = d2===new Date(y, m, 0).getDate(), pre = py+'-'+two(pm)+'-';
+  const from = pre+two(Math.min(d1,dim)), to = pre+two(full ? dim : Math.min(d2,dim));
+  return P.min<=from ? {from:from, to:to} : null; // data bulan lalu tidak lengkap: tanpa panah
+}
+function payBrandPrev(rows){
+  const rg = payPrevRange(); if (!rg) return null;
+  const IX = payInvIndex(), m = payS.brPrev;
+  if (m && m.rows===rows && m.ix===IX) return m.res;
+  const old = payRows(rg), keep = payS.brMemo;
+  const res = old.length ? payBrandCalc(old) : null;
+  payS.brMemo = keep;
+  payS.brPrev = {rows:rows, ix:IX, res:res};
+  return res;
+}
+function payUang(n){ // angka rupiah dengan satuan yang jelas: milyar / juta / ribu
+  const a = Math.abs(n||0), f = function(x, d){ return x.toLocaleString('id-ID', {maximumFractionDigits:d}); };
+  if (!a) return '–';
+  if (a>=999.95e6) return f(n/1e9, 2)+' milyar';
+  if (a>=999.95e3) return f(n/1e6, 1)+' juta';
+  if (a>=1e3) return f(n/1e3, 0)+' ribu';
+  return f(n, 0);
+}
+function payArrRp(cur, prev){
+  if (payUang(cur)===payUang(prev)) return '';
+  const up = cur>prev, n = payS.delta ? ' '+(up?'+':'−')+payUang(Math.abs(cur-prev)) : '';
+  return ' <span style="color:'+(up?'#34D399':'#F87171')+';font-size:9px;white-space:nowrap;">'+(up?'▲':'▼')+n+'</span>';
+}
+function payArr(cur, prev, dec){
+  const k = Math.pow(10, dec||0), a = Math.round(cur*k), b = Math.round(prev*k);
+  if (a===b) return '';
+  const d = Math.abs(a-b)/k;
+  const n = payS.delta ? ' '+(a>b?'+':'−')+(dec ? pf(d) : fmt(d)) : '';
+  return ' <span style="color:'+(a>b?'#34D399':'#F87171')+';font-size:9px;white-space:nowrap;">'+(a>b?'▲':'▼')+n+'</span>';
+}
 function payViewBrand(A, rows){
   const C = payBrandCalc(rows), tot = C.tot;
   if (!C.hasIX) return '<div class="pay-note">Master Data belum termuat, jadi payment belum bisa dipecah per brand. Muat Master Data lebih dulu.</div>';
@@ -12386,13 +12427,12 @@ function payViewBrand(A, rows){
   if (cat && !C.R[cat]) cat = payS.brandCat = '';
   const D = C.R[cat] || {v:0, o:{}, g:{}, B:{}};
   const matched = (C.R[''] ? C.R[''].v : 0) - ((C.R['']&&C.R[''].B[PAY_NOBR]) ? C.R[''].B[PAY_NOBR].v : 0);
-  const chip = function(k, label, v, pctv){
-    const on = cat===k;
-    return '<button class="stk-tab'+(on?' on':'')+'" onclick="paySet(\'brandCat\',\''+payEsc(k)+'\')" title="Payment kategori '+payEsc(label)+(k?' (estimasi)':'')+'">'+payEsc(label)+(k ? ' <small style="opacity:.8;">· '+payRp(v)+' · '+pf(pctv)+'%</small>' : '')+'</button>';
-  };
-  const catBar = '<div class="stk-bar" style="flex-wrap:wrap;"><span style="font-size:11px;color:var(--muted);">Kategori</span>'
-    +chip('', 'Semua', 0, 0)
-    +cats.map(function(k){ const v = C.R[k].v; return chip(k, k, v, matched>0 ? v/matched*100 : 0); }).join('')+'</div>';
+  const opt = function(k, label){ return '<option value="'+payEsc(k)+'"'+(cat===k?' selected':'')+' style="background:var(--card);color:var(--text-strong);">'+payEsc(label)+'</option>'; };
+  const catBar = '<div class="stk-bar" style="flex-wrap:wrap;">'
+    +'<select class="stk-tab on" style="cursor:pointer;max-width:100%;" title="Pilih kategori" onclick="event.stopPropagation()" onchange="paySet(\'brandCat\',this.value)">'
+    +opt('', 'Kategori: Semua')
+    +cats.map(function(k){ const v = C.R[k].v; return opt(k, k+' · '+payUang(v)+' · '+pf(matched>0 ? v/matched*100 : 0)+'%'); }).join('')+'</select>'
+    +(payPrevRange() ? '<button class="stk-tab'+(payS.delta?' on':'')+'" onclick="event.stopPropagation();paySet(\'delta\','+(!payS.delta)+')">'+(payS.delta?'Sembunyikan Angka':'▲▼ Tampilkan Angka')+'</button>' : '')+'</div>';
   const gs = PAY_GROUPS.filter(function(g){ return D.g[g.k]; });
   const list = Object.keys(D.B).map(function(k){ return D.B[k]; });
   if (!list.length) return catBar+'<div class="pay-note">Tidak ada payment untuk kategori ini pada filter yang dipilih.</div>';
@@ -12405,37 +12445,51 @@ function payViewBrand(A, rows){
     const x = kv==='v' ? a.v : kv==='n' ? payN(a.o) : gv(a,kv), y = kv==='v' ? b.v : kv==='n' ? payN(b.o) : gv(b,kv);
     return so.dir*(x-y) || a.bk.localeCompare(b.bk);
   });
-  const cell = function(g, x, pctv, v){
-    if (!v) return '<td style="color:var(--muted-2);">–</td>';
-    return '<td style="background:'+payTint(g.c, Math.min(0.5, pctv/100*0.9))+';">'+(mode==='val' ? payJt(x) : pf(x)+'%')+'</td>';
+  const PV = payBrandPrev(rows), PD = PV ? (PV.R[cat] || {v:0, o:{}, g:{}, B:{}}) : null;
+  const none = {v:0, o:{}, g:{}, st:{}};
+  // p = data bulan lalu untuk baris yang sama (null = tidak ada pembanding, jadi tanpa panah)
+  const arrG = function(o, p, k){
+    if (!p) return '';
+    const c = o.g[k] ? o.g[k].v : 0, l = p.g[k] ? p.g[k].v : 0;
+    if (mode==='val') return payArrRp(c, l);
+    return payArr(o.v>0 ? c/o.v*100 : 0, p.v>0 ? l/p.v*100 : 0, 1);
   };
-  const gcells = function(o){
-    return gs.map(function(g){ const x = o.g[g.k], v = x?x.v:0; return cell(g, gv(o,g.k), o.v>0 ? v/o.v*100 : 0, v); }).join('');
+  const arrV = function(o, p){ return p ? payArrRp(o.v, p.v) : ''; };
+  const arrN = function(o, p){ return p ? payArr(payN(o.o), payN(p.o), 0) : ''; };
+  const arrS = function(v, all, pvv, pall){ return pall===null ? '' : payArr(all>0 ? v/all*100 : 0, pall>0 ? pvv/pall*100 : 0, 1); };
+  const cell = function(g, x, pctv, v, arr){
+    if (!v) return '<td style="color:var(--muted-2);">–'+arr+'</td>';
+    return '<td style="background:'+payTint(g.c, Math.min(0.5, pctv/100*0.9))+';">'+(mode==='val' ? payUang(x) : pf(x)+'%')+arr+(mode!=='val' && payS.delta ? '<div style="font-size:10px;font-weight:600;color:var(--muted);white-space:nowrap;">'+payUang(v)+'</div>' : '')+'</td>';
   };
-  const cols = [{k:'nm',t:'Brand',l:1},{k:'v',t:'Total (Rp jt)'},{k:'pct',t:'% Total'},{k:'n',t:'Nota'}].concat(gs.map(function(g){ return {k:g.k, t:'<span class="pay-dot" style="background:'+g.c+';"></span>'+payEsc(g.s)}; }));
+  const gcells = function(o, p){
+    return gs.map(function(g){ const x = o.g[g.k], v = x?x.v:0; return cell(g, gv(o,g.k), o.v>0 ? v/o.v*100 : 0, v, arrG(o,p,g.k)); }).join('');
+  };
+  const cols = [{k:'nm',t:'Brand',l:1},{k:'v',t:'Total (Rp)'},{k:'pct',t:'% Total'},{k:'n',t:'Nota'}].concat(gs.map(function(g){ return {k:g.k, t:'<span class="pay-dot" style="background:'+g.c+';"></span>'+payEsc(g.s)}; }));
   const nBr = list.filter(function(b){ return b.bk!==PAY_NOBR; }).length;
   const lab = cat || 'SEMUA KATEGORI';
-  const totRow = '<tr class="pay-tot"><td style="text-align:left;">'+payEsc(String(lab).toUpperCase())+' · '+nBr+' BRAND</td><td>'+payJt(D.v)+'</td><td>100%</td><td>'+fmt(payN(D.o))+'</td>'
-    +gs.map(function(g){ const x = D.g[g.k]; return cell(g, mode==='val'?x.v:(D.v>0?x.v/D.v*100:0), D.v>0?x.v/D.v*100:0, x.v); }).join('')+'</tr>';
+  const totRow = '<tr class="pay-tot"><td style="text-align:left;">'+payEsc(String(lab).toUpperCase())+' · '+nBr+' BRAND</td><td>'+payUang(D.v)+arrV(D,PD)+'</td><td>100%</td><td>'+fmt(payN(D.o))+arrN(D,PD)+'</td>'
+    +gs.map(function(g){ const x = D.g[g.k]; return cell(g, mode==='val'?x.v:(D.v>0?x.v/D.v*100:0), D.v>0?x.v/D.v*100:0, x.v, arrG(D,PD,g.k)); }).join('')+'</tr>';
   payS.brandOpen = payS.brandOpen || {};
   let body = '';
   list.forEach(function(b){
     const open = !!payS.brandOpen[b.bk], isNo = b.bk===PAY_NOBR;
-    body += '<tr class="pay-click pay-st" onclick="payBrandToggle(\''+encodeURIComponent(b.bk)+'\')" title="Klik untuk '+(open?'tutup':'lihat')+' rincian per toko"'+(isNo?' style="opacity:.8;"':'')+'><td>'+(open?'▾ ':'▸ ')+payEsc(b.bk)+'</td><td>'+payJt(b.v)+'</td><td>'+(D.v>0?pf(b.v/D.v*100)+'%':'–')+'</td><td>'+fmt(payN(b.o))+'</td>'+gcells(b)+'</tr>';
+    const pb = PD ? (PD.B[b.bk] || none) : null;
+    body += '<tr class="pay-click pay-st" onclick="payBrandToggle(\''+encodeURIComponent(b.bk)+'\')" title="Klik untuk '+(open?'tutup':'lihat')+' rincian per toko"'+(isNo?' style="opacity:.8;"':'')+'><td>'+(open?'▾ ':'▸ ')+payEsc(b.bk)+'</td><td>'+payUang(b.v)+arrV(b,pb)+'</td><td>'+(D.v>0?pf(b.v/D.v*100)+'%':'–')+arrS(b.v, D.v, pb?pb.v:0, PD?PD.v:null)+'</td><td>'+fmt(payN(b.o))+arrN(b,pb)+'</td>'+gcells(b,pb)+'</tr>';
     if (open){
       Object.keys(b.st).map(function(k){ return b.st[k]; }).sort(function(a,c){ return c.v-a.v; }).forEach(function(st){
-        body += '<tr class="pay-click" onclick="payPick(\''+encodeURIComponent(st.nm)+'\')" title="Klik untuk membedah payment toko ini"><td style="padding-left:26px;">'+payEsc(String(st.nm).toUpperCase())+'</td><td>'+payJt(st.v)+'</td><td>'+(b.v>0?pf(st.v/b.v*100)+'%':'–')+'</td><td>'+fmt(payN(st.o))+'</td>'+gcells(st)+'</tr>';
+        const ps = pb ? (pb.st[st.nm] || none) : null;
+        body += '<tr class="pay-click" onclick="payPick(\''+encodeURIComponent(st.nm)+'\')" title="Klik untuk membedah payment toko ini"><td style="padding-left:26px;">'+payEsc(String(st.nm).toUpperCase())+'</td><td>'+payUang(st.v)+arrV(st,ps)+'</td><td>'+(b.v>0?pf(st.v/b.v*100)+'%':'–')+arrS(st.v, b.v, ps?ps.v:0, pb?pb.v:null)+'</td><td>'+fmt(payN(st.o))+arrN(st,ps)+'</td>'+gcells(st,ps)+'</tr>';
       });
     }
   });
   const cov = tot.v>0 ? tot.vm/tot.v*100 : 0;
-  const kpis = '<div class="stk-kpis">'+payKpi('Payment '+(cat||'Semua Kategori'),'Rp '+payRp(D.v))+payKpi('Brand Terdeteksi',fmt(nBr))
+  const kpis = '<div class="stk-kpis">'+payKpi('Payment '+(cat||'Semua Kategori'),'Rp '+payUang(D.v))+payKpi('Brand Terdeteksi',fmt(nBr))
     +payKpi('Nota Cocok ke Master Data',fmt(payN(tot.om))+' / '+fmt(payN(tot.o)))+payKpi('% Value Cocok',pf(cov)+'%', cov>=90?'#34D399':cov>=70?'#FBBF24':'#F87171')+'</div>';
   return catBar+kpis+payLegend()
     +'<div class="stk-scroll"><table class="stk-tbl pay-tbl pay-dense">'+payTh(cols)+totRow+body+'</table></div>'
     +'<div class="pay-note x-note">💡 Data payment tidak punya brand maupun kategori, jadi tiap nota dicocokkan ke invoice di Master Data lalu <b>nilai payment nota dibagi ke kategori &amp; brand sesuai proporsi value barang di nota tersebut</b> (<b>estimasi</b>; nota yang isinya satu kategori dan satu brand = akurat). Contoh: nota berisi HP dan casing, payment-nya terbagi ke Device dan Accessories menurut nilai barangnya. '
     +'Pilih kategori di atas (Device, Accessories, dst) untuk melihat payment per brand pada kategori itu; angka kategori berjumlah sama dengan "Semua". '
-    +(mode==='pct'?'Angka = <b>% komposisi jenis pembayaran tiap brand</b> (baris = 100%). ':'Angka = <b>Rp juta</b> per jenis pembayaran. ')
+    +(mode==='pct'?'Angka = <b>% komposisi jenis pembayaran tiap brand</b> (baris = 100%). ':'Angka = <b>Rupiah</b> per jenis pembayaran. ')
     +'Baris <b>'+PAY_NOBR+'</b> (hanya tampil di "Semua") = nota payment yang tidak ditemukan di Master Data'+(tot.fz?' ('+fmt(tot.fz)+' baris dicocokkan secara perkiraan: akhiran no. invoice / tanggal &amp; nilai)':'')+'. Klik baris brand untuk melihat rincian per toko, klik nama toko untuk membedah payment toko itu. Filter Area/Channel/Toko dan rentang tanggal berlaku.</div>';
 }
 
