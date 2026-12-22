@@ -6895,7 +6895,7 @@ function renderCategoryDetailStore(d){
     function row(p, cls){
       const isTot = cls==='pv-total';
       const ins = isTot ? (rowsP.some(function(r){ return rcIncAmt(incI, eroRcVal[r.name])!==null; }) ? rowsP.reduce(function(a,r){ return a+(rcIncAmt(incI, eroRcVal[r.name])||0); }, 0) : null) : rcIncAmt(incI, eroRcVal[p.name]);
-      return '<tr'+(cls?' class="'+cls+'"':'')+'><td style="text-align:left;">'+escapeHtml(p.name)+'</td><td>'+num(p.dq)+'</td><td>'+num(p.dv)+'</td><td>'+num(p.cq)+'</td><td>'+val(p.cv)+'</td>'+rcTgtTd(incI.target)
+      return '<tr'+(cls?' class="'+cls+'"':'')+'><td style="text-align:left;">'+escapeHtml(p.name)+'</td><td>'+num(p.dq)+'</td><td>'+num(p.dv)+'</td><td>'+num(p.cq)+'</td><td>'+val(p.cv)+'</td>'+rcTgtTd(isTot || !list.length ? incI.target : incI.target/list.length)
         +lostTd(p, isTot)+arTd(p.ar)+sobTd(p.sob)+rcIncTds(incI, ins, isTot)+'</tr>';
     }
     return rcIncToggleHtml()+'<div class="pivot-wrap"><table class="pivot-tbl pv-hp"><thead>'
@@ -7325,7 +7325,7 @@ function rcIncAmt(inc, rcVal){ return (inc && inc.rate!==null) ? Math.round((rcV
 function rcIncRp(n){ return (n===null||n===undefined) ? '-' : 'Rp '+Math.round(n).toLocaleString('id-ID'); }
 function rcIncPct(v){ return (v===null||v===undefined||!isFinite(v)) ? '-' : String(Math.round(v*10)/10).replace('.',',')+'%'; }
 function rcTgtTd(t){ return '<td style="font-weight:800;">'+((t!==null&&t!==undefined&&t>0) ? Math.round(t).toLocaleString('en-US') : '-')+'</td>'; }
-const RC_TGT_TH = '<th rowspan="2" title="Target Value Boltech toko (sheet Target Racing); baris ERO memakai target toko yang sama">Target</th>';
+const RC_TGT_TH = '<th rowspan="2" title="Target Value Boltech toko (sheet Target Racing); baris ERO = target toko dibagi rata ke jumlah ERO toko tsb">Target</th>';
 const RC_EST_TH = '<th rowspan=\"2\" title=\"Estimasi Value Repair Contract = Value RC aktual / hari berjalan x jumlah hari bulan (mode Bulan Ini); sama dengan aktual pada mode lain\">Estimasi<br>Value</th>';
 function setRcIncShow(v){ state.rcIncShow = !!v; render(); }
 function rcIncToggleHtml(){
@@ -7422,7 +7422,9 @@ function renderCategoryPivot(d){
     body += row(g.area+(g.tsh ? ' \u00b7 '+g.tsh : ''), p, 'area-hdr', false, inc, ins, tgt);
   }, function(e){
     body += row(String(e.name).toUpperCase(), e.p, 'pv-store', true, e.inc, e.ins);
-    if (showEro) e.eros.forEach(function(r){ body += pivEroWrap(d, row(r.name, r.p, 'pv-ero', true, e.inc, r.ins), e.code, e.name, r.name, mode==='acc' ? 'Accessories' : 'Repair Contract'); });
+    // Target ERO = target toko dibagi rata ke ERO di toko tsb
+    const eroTgt = (e.inc && e.eros.length) ? e.inc.target/e.eros.length : null;
+    if (showEro) e.eros.forEach(function(r){ body += pivEroWrap(d, row(r.name, r.p, 'pv-ero', true, e.inc, r.ins, eroTgt), e.code, e.name, r.name, mode==='acc' ? 'Accessories' : 'Repair Contract'); });
   });
   const grandIns = mode==='rc' && entries.some(function(e){ return e.ins!==null; }) ? entries.reduce(function(a,e){ return a+(e.ins||0); }, 0) : null;
   const grandTgt = mode==='rc' ? entries.reduce(function(a,e){ return a+((e.inc&&e.inc.target)||0); }, 0) : undefined;
@@ -7435,7 +7437,7 @@ function renderCategoryPivot(d){
     +'</div>';
   const note = mode==='acc'
     ? 'Ar = Qty Aksesoris (hanya transaksi bernilai &gt; Rp10.000) &divide; Qty Device. SoB = Value Aksesoris (semua transaksi) &divide; Value Device. Kolom kiri = Device (Qty &amp; Value). Medpoin = tipe aksesoris Medpoin (Qty &amp; Value per toko dan per ERO); Value Medpoin diambil dari kolom <b>total_nett_amount_with_tax</b> master data.'
-    : 'Ar = Qty Repair Contract &divide; (Qty Device + Qty CE). % Estimasi = Estimasi Value &divide; Target (hijau &ge;100%, kuning &ge;80%, merah &lt;80%; baris ERO dibandingkan dengan target toko). Kolom Qty kiri = Device + CE; kolom Value kiri = Device saja. Estimasi Value = Value Repair Contract diproyeksikan akhir bulan (aktual &divide; hari berjalan &times; jumlah hari bulan) pada mode Bulan Ini; pada mode lain sama dengan aktual.'+rcIncNote();
+    : 'Ar = Qty Repair Contract &divide; (Qty Device + Qty CE). % Estimasi = Estimasi Value &divide; Target (hijau &ge;100%, kuning &ge;80%, merah &lt;80%; target ERO = target toko dibagi rata ke jumlah ERO toko tsb). Kolom Qty kiri = Device + CE; kolom Value kiri = Device saja. Estimasi Value = Value Repair Contract diproyeksikan akhir bulan (aktual &divide; hari berjalan &times; jumlah hari bulan) pada mode Bulan Ini; pada mode lain sama dengan aktual.'+rcIncNote();
   const table = entries.length
     ? '<div class="pivot-wrap"><table class="pivot-tbl"><thead>'
       +'<tr><th rowspan="2" style="min-width:190px;">Row Labels</th>'+(mode==='rc'?RC_TGT_TH:'')+'<th colspan="2">'+grp[0]+'</th><th colspan="2">'+grp[1]+'</th>'+(mode==='rc'?RC_EST_TH:'')+(mode==='acc'?'<th colspan="2" style="background:#7a3b00;color:#fff;">Medpoin</th>':'')+'<th rowspan="2">Ar</th>'+(mode==='rc'?'<th rowspan="2" title="Estimasi Value &divide; Target">%<br>Estimasi</th>':'<th rowspan="2">SoB</th>')+(mode==='rc'?rcIncTh():'')+'</tr>'
