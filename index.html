@@ -5799,7 +5799,7 @@ function computeDerived(){
         if (Math.abs(r[5])>10000){ m.accVal10k += r[5]; m.accQty10k += r[4]; }
       }
       if (isMedpoinRec(r)){ m.medQty += r[4]; m.medVal += (r[8]!=null ? r[8] : r[5]); } // Medpoin: value with tax
-      if (r[2]==='Repair Contract' && !isRcZeroExcluded(r)){ m.rcVal += r[5]; m.rcQty += r[4]; const _y = rcYearsOf(r[7]); if (_y) m['rc'+_y+'Q'] = (m['rc'+_y+'Q']||0) + r[4]; }
+      if (r[2]==='Repair Contract' && !isRcZeroExcluded(r)){ m.rcVal += r[5]; m.rcValR = (m.rcValR||0) + racingVal(r); m.rcQty += r[4]; const _y = rcYearsOf(r[7]); if (_y) m['rc'+_y+'Q'] = (m['rc'+_y+'Q']||0) + r[4]; }
       { // rincian tipe/model yang dijual ERO ini (dipakai saat nama ERO diklik)
         const tName = String(r[7]==null?'':r[7]).trim() || 'Tanpa Nama Tipe', tBrand = String(r[3]==null?'':r[3]).trim();
         const tk = r[2]+'\u0001'+tBrand+'\u0001'+tName;
@@ -5845,7 +5845,7 @@ function computeDerived(){
       totals.accValAll += x.accValAll; totals.allVal += (x.allVal||0);
       totals.medQty += x.medQty;
       totals.medVal += x.medVal;
-      totals.rcVal += x.rcVal;
+      totals.rcVal += x.rcVal; totals.rcValR = (totals.rcValR||0) + (x.rcValR||0);
       totals.deviceQty += x.deviceQty;
       totals.ceQty += x.ceQty;
       totals.accQty10k += x.accQty10k;
@@ -7368,7 +7368,7 @@ function rcIncInfo(d, store){
   const target = t * (proj ? 1 : ((d.periodCalDays||1)/(d.dim||1)));
   const f = (proj && d.distinctDays>0) ? d.dim/d.distinctDays : 1;
   const st = (d.catAchvByStore||{})[store.site_code];
-  const act = st ? (st.rcVal||0)*f : 0;
+  const act = st ? (st.rcValR||0)*f : 0;
   const ach = target>0 ? act/target*100 : null;
   let rate = null;
   if (ach!==null){ for (let i=0;i<PUMPKIN_TIERS.length;i++){ if (ach<=PUMPKIN_TIERS[i].max){ rate = PUMPKIN_TIERS[i].rate; break; } } }
@@ -7403,13 +7403,13 @@ function renderCategoryPivot(d){
   const showEro = state.catPivotShowEro!==false;
   function pv(x){
     if (mode==='acc') return {dq:x.deviceQty, dv:x.deviceVal, cq:x.accQty10k, cv:x.accValAll, mq:x.medQty||0, mv:x.medVal||0, ar:x.arAccDev, sob:x.sobAcc};
-    return {dq:x.deviceQty+x.ceQty, dv:x.deviceVal, cq:x.rcQty, cv:x.rcVal, ar:x.arRC, sob:x.sobRC};
+    return {dq:x.deviceQty+x.ceQty, dv:x.deviceVal, cq:x.rcQty, cv:x.rcValR||0, ar:x.arRC, sob:x.sobRC};
   }
   const stores = (d.stores||[]).filter(s=>d.catAchvByStore && d.catAchvByStore[s.site_code])
     .slice().sort((a,b)=>String(a.site_desc).localeCompare(String(b.site_desc),'id'));
   const entries = stores.map(s=>({
     name: s.site_desc, code: s.site_code, raw: d.catAchvByStore[s.site_code], p: pv(d.catAchvByStore[s.site_code]),
-    eros: ((d.catAchvEroByStore||{})[s.site_code]||[]).map(e=>({name:e.name, p:pv(e), rcVal:e.rcVal||0}))
+    eros: ((d.catAchvEroByStore||{})[s.site_code]||[]).map(e=>({name:e.name, p:pv(e), rcVal:e.rcValR||0}))
   }));
   if (mode==='rc') entries.forEach(function(e){
     const sObj = stores.find(function(x){ return x.site_code===e.code; });
@@ -8285,7 +8285,7 @@ function renderBrandStorePopup(d){
     +'<div class="cat-detail-title"><span>Pencapaian '+escapeHtml(brand.label)+' &ndash; by Store</span><span style="display:flex;gap:6px;align-items:center;">'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openBrandPivot(\''+bk+'\')" title="Tampilkan sebagai tabel pivot Store + ERO">📊 By ERO</span>'
-      +(PREORDER_DEFS[bk] && bk!=='XIAOMI' ? '<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openPreOrder(\''+bk+'\')" title="Monitoring penjualan '+escapeHtml(PREORDER_DEFS[bk].label)+' by Store">\uD83D\uDCE6 '+escapeHtml(PREORDER_DEFS[bk].label)+'</span>' : '')
+      +''
       +(racingBrandKey(bk) ? '<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openBrandRacing(\''+bk+'\')" title="Lihat pencapaian racing '+escapeHtml(brand.label)+' by Store">🏁 Racing</span>' : '')
       +'<span class="x cap-hide" onclick="toggleBrandStore(null)" title="Tutup">✕</span></span></div>'
     +'<h4>🏬 BY STORE</h4>'
@@ -9710,7 +9710,7 @@ function racingBoltechTable(d, c){
   const gapTxt = g => g<0 ? '('+fmt(-g)+')' : fmt(g);
   const showQ = c.showQ;
   const byStore = {}, bySales = {}, typeAgg = {};
-  const st = code => byStore[code] = byStore[code] || {rcQty:0, devQty:0, t12:0, t24:0, t36:0, tu:0};
+  const st = code => byStore[code] = byStore[code] || {rcQty:0, devQty:0, devVal:0, t12:0, t24:0, t36:0, tu:0};
   const stores = d.stores||[]; const byName = {};
   stores.forEach(s_=>{ byName[s_.site_code]=s_; byName[s_.site_desc]=s_; });
   (raw.records||[]).forEach(r=>{
@@ -9718,9 +9718,9 @@ function racingBoltechTable(d, c){
     const s_ = byName[r[1]]; if (!s_) return;
     const code = s_.site_code;
     if (r[2]==='Device' || r[2]==='CE'){ // penyebut AR Boltech = Qty Device + Qty CE
-      st(code).devQty += r[4];
+      st(code).devQty += r[4]; if (r[2]==='Device') st(code).devVal += r[5];
       const m = (bySales[code] = bySales[code] || {})[r[6]||'-'] = ((bySales[code]||{})[r[6]||'-'] || {name:r[6]||'-', rcVal:0, rcQty:0, devQty:0});
-      m.devQty += r[4];
+      m.devQty += r[4]; if (r[2]==='Device') m.devVal = (m.devVal||0) + r[5];
     } else if (r[2]==='Repair Contract'){
       if (isRcZeroExcluded(r)) return;
       st(code).rcQty += r[4];
@@ -9769,13 +9769,15 @@ function racingBoltechTable(d, c){
   const lbl = c.hasPeriod ? 'EST' : 'AKTUAL';
   const HBn = ' style="background:#1f2f5f;color:#ffffff;"'; // header biru tua, sama dengan popup Pencapaian by Store
   const head = '<thead><tr><th rowspan="2">SAP CODE</th><th rowspan="2" class="cat-nm">STORE NAME</th><th rowspan="2"'+HBn+'>TARGET</th>'
-    +'<th colspan="2"'+HBn+'>MTD</th><th colspan="2"'+HBn+'>'+lbl+'</th><th colspan="3"'+HBn+' title="Mix Repair Contract per durasi proteksi (qty dan % dari Qty Repair Contract), periode racing">MIX RC</th><th rowspan="2"'+HBn+'>GAP</th><th rowspan="2"'+HBn+'>%</th>'
+    +'<th colspan="2"'+HBn+'>DEVICE + CE</th><th colspan="2"'+HBn+'>MTD</th><th colspan="2"'+HBn+'>'+lbl+'</th><th colspan="3"'+HBn+' title="Mix Repair Contract per durasi proteksi (qty dan % dari Qty Repair Contract), periode racing">MIX RC</th><th rowspan="2"'+HBn+'>GAP</th><th rowspan="2"'+HBn+'>%</th>'
     +(showQ?'<th rowspan="2"'+HBn+'>TARGET QTY</th><th rowspan="2"'+HBn+'>GAP QTY</th><th rowspan="2"'+HBn+'>% QTY</th>':'')
-    +'<th rowspan="2"'+HBn+'>AR Boltech</th></tr><tr><th'+HBn+'>QTY</th><th'+HBn+'>VALUE</th><th'+HBn+'>QTY</th><th'+HBn+'>VALUE</th><th'+HBn+'>1 Thn</th><th'+HBn+'>2 Thn</th><th'+HBn+'>3 Thn</th></tr></thead>';
+    +'<th rowspan="2"'+HBn+'>AR Boltech</th></tr><tr><th'+HBn+'>QTY</th><th'+HBn+'>VALUE</th><th'+HBn+'>QTY</th><th'+HBn+'>VALUE</th><th'+HBn+'>QTY</th><th'+HBn+'>VALUE</th><th'+HBn+'>1 Thn</th><th'+HBn+'>2 Thn</th><th'+HBn+'>3 Thn</th></tr></thead>';
   const isInc = state.racingBoltView==='insentif';
   const headInc = '<thead><tr><th>SAP CODE</th><th class="cat-nm">STORE NAME</th><th>TARGET</th><th title="Pencapaian revenue berjalan (MTD): value dan qty Repair Contract">MTD</th><th title="Value revenue proyeksi akhir periode (MTD x faktor EST)">'+lbl+' VALUE</th><th title="% pencapaian revenue proyeksi akhir periode terhadap target racing; menentukan tier insentif">'+lbl+' %</th><th title="Tier Pencapaian Revenue sesuai skema 02 Program Racing Monthly">TIER</th>'
     +'<th title="Unit Repair Contract tenor 12 bulan x insentif per unit tier">12 BULAN</th><th title="Unit Repair Contract tenor 24 bulan x insentif per unit tier">24 BULAN</th><th title="Unit Repair Contract tenor 36 bulan x insentif per unit tier">36 BULAN</th><th title="Attachment Rate = Qty Repair Contract / (Qty Device + CE), aktual MTD">AR BOLTECH</th><th title="02 New Additional Incentive berdasarkan Attachment Rate: AR 25-<30% Rp1.000.000, 30-<35% Rp1.250.000, 35%+ Rp1.500.000">NEW ADDITIONAL INCENTIVE</th><th>TOTAL EST PENDAPATAN</th></tr></thead>';
-  const ncol = isInc ? 13 : (13 + (showQ?3:0));
+  const ncol = isInc ? 13 : (15 + (showQ?3:0));
+  const devCells = (q, v, bold) => { const b = bold ? ' style="font-weight:800;"' : ''; return '<td'+b+'>'+fmt(q||0)+'</td><td'+b+'>'+fmt(v||0)+'</td>'; };
+  const totDevVal = rows.reduce((a,r)=>a+(byStore[r.code]?byStore[r.code].devVal:0),0);
   const qCells = (x, bold) => showQ ? ('<td'+(bold?' style="font-weight:800;"':'')+'>'+(x.tq>0?fmt(x.tq):'-')+'</td><td'+(bold?' style="font-weight:800;"':'')+'>'+(x.tq>0?gapTxt(x.gapQ):'-')+'</td>'
     +'<td style="font-weight:800;'+(x.pctQ!==null&&x.pctQ<100?lowStyle:'')+'">'+(x.pctQ===null?'-':fmtPct(x.pctQ))+'</td>') : '';
   function eroBox(r){
@@ -9788,9 +9790,9 @@ function racingBoltechTable(d, c){
       const list = Object.values(bySales[r.code]||{}).sort((a,b)=>b.rcVal-a.rcVal);
       const tO = list.reduce((a,x)=>a+x.rcVal,0), tQ = list.reduce((a,x)=>a+x.rcQty,0), tD = list.reduce((a,x)=>a+x.devQty,0);
       if (!list.length) inner = '<div class="cat-hint">Belum ada data sales untuk toko ini pada periode racing.</div>';
-      else inner = '<div class="achv-table-wrap"><table><thead><tr><th>#</th><th class="cat-nm">Nama Sales</th><th>Omzet</th><th>Qty</th><th>Kontribusi</th><th>AR Boltech</th></tr></thead><tbody>'
-        + list.map((x,i)=>'<tr><td style="color:var(--muted);text-align:left;">'+(i+1)+'</td><td class="cat-nm" style="color:var(--text-strong);font-weight:800;">'+escapeHtml(x.name)+'</td><td style="text-align:right;color:var(--text-strong);">'+fmt(x.rcVal)+'</td><td style="text-align:right;">'+fmt(x.rcQty)+'</td><td style="text-align:right;">'+(tO>0?fmtPct(x.rcVal/tO*100):'-')+'</td>'+arCell(x.rcQty,x.devQty)+'</tr>').join('')
-        + '</tbody><tfoot><tr><td></td><td class="cat-nm" style="font-weight:800;color:var(--text-strong);">Total</td><td style="text-align:right;font-weight:800;">'+fmt(tO)+'</td><td style="text-align:right;font-weight:800;">'+fmt(tQ)+'</td><td></td>'+arCell(tQ,tD)+'</tr></tfoot></table></div>';
+      else inner = '<div class="achv-table-wrap"><table><thead><tr><th>#</th><th class="cat-nm">Nama Sales</th><th>Device + CE Qty</th><th>Device + CE Value</th><th>Omzet</th><th>Qty</th><th>Kontribusi</th><th>AR Boltech</th></tr></thead><tbody>'
+        + list.map((x,i)=>'<tr><td style="color:var(--muted);text-align:left;">'+(i+1)+'</td><td class="cat-nm" style="color:var(--text-strong);font-weight:800;">'+escapeHtml(x.name)+'</td><td style="text-align:right;">'+fmt(x.devQty)+'</td><td style="text-align:right;">'+fmt(x.devVal||0)+'</td><td style="text-align:right;color:var(--text-strong);">'+fmt(x.rcVal)+'</td><td style="text-align:right;">'+fmt(x.rcQty)+'</td><td style="text-align:right;">'+(tO>0?fmtPct(x.rcVal/tO*100):'-')+'</td>'+arCell(x.rcQty,x.devQty)+'</tr>').join('')
+        + '</tbody><tfoot><tr><td></td><td class="cat-nm" style="font-weight:800;color:var(--text-strong);">Total</td><td style="text-align:right;font-weight:800;">'+fmt(tD)+'</td><td style="text-align:right;font-weight:800;">'+fmt(list.reduce((a,x)=>a+(x.devVal||0),0))+'</td><td style="text-align:right;font-weight:800;">'+fmt(tO)+'</td><td style="text-align:right;font-weight:800;">'+fmt(tQ)+'</td><td></td>'+arCell(tQ,tD)+'</tr></tfoot></table></div>';
     } else {
       const tr = Object.entries(typeAgg[r.code]||{}).map(([n,v])=>({n:n,qty:v.qty,omzet:v.omzet,brand:v.brand})).filter(x=>x.qty!==0||x.omzet!==0).sort((a,b)=>b.omzet-a.omzet);
       const tO = tr.reduce((a,x)=>a+x.omzet,0), tQ = tr.reduce((a,x)=>a+x.qty,0);
@@ -9807,13 +9809,13 @@ function racingBoltechTable(d, c){
   const totMix = rows.reduce((a,r)=>{ const b = byStore[r.code]||{}; a.rcQty+=b.rcQty||0; a.t12+=b.t12||0; a.t24+=b.t24||0; a.t36+=b.t36||0; return a; }, {rcQty:0,t12:0,t24:0,t36:0});
   let body = '';
   const areaHdr = function(g){
-    const sm = {tv:0,tq:0,aq:0,av:0}, ar = {rc:0,dev:0}, tc = {racing:0, add:0, total:0, a12:0, a24:0, a36:0}, mx = {rcQty:0,t12:0,t24:0,t36:0};
-    g.idx.forEach(function(i){ const q = c.rows[i]; sm.tv+=q.tv; sm.tq+=q.tq; sm.aq+=q.aq; sm.av+=q.av; const b0 = byStore[q.code]||{rcQty:0,devQty:0}; ar.rc+=b0.rcQty; ar.dev+=b0.devQty; mx.rcQty+=b0.rcQty||0; mx.t12+=b0.t12||0; mx.t24+=b0.t24||0; mx.t36+=b0.t36||0; const t0 = tecRows[q.code]; if (t0){ tc.racing+=t0.racing; tc.add+=t0.add; tc.total+=t0.total; tc.a12+=t0.amt[12]; tc.a24+=t0.amt[24]; tc.a36+=t0.amt[36]; } });
+    const sm = {tv:0,tq:0,aq:0,av:0}, ar = {rc:0,dev:0,val:0}, tc = {racing:0, add:0, total:0, a12:0, a24:0, a36:0}, mx = {rcQty:0,t12:0,t24:0,t36:0};
+    g.idx.forEach(function(i){ const q = c.rows[i]; sm.tv+=q.tv; sm.tq+=q.tq; sm.aq+=q.aq; sm.av+=q.av; const b0 = byStore[q.code]||{rcQty:0,devQty:0}; ar.rc+=b0.rcQty; ar.dev+=b0.devQty; ar.val+=b0.devVal||0; mx.rcQty+=b0.rcQty||0; mx.t12+=b0.t12||0; mx.t24+=b0.t24||0; mx.t36+=b0.t36||0; const t0 = tecRows[q.code]; if (t0){ tc.racing+=t0.racing; tc.add+=t0.add; tc.total+=t0.total; tc.a12+=t0.amt[12]; tc.a24+=t0.amt[24]; tc.a36+=t0.amt[36]; } });
     const x = mk(sm); const B = ' style="font-weight:800;"';
     const pc = '<td style="font-weight:800;'+(x.pct!==null&&x.pct<100?lowStyle:'')+'">'+(x.pct===null?'-':fmtPct(x.pct))+'</td>';
 const sc = (v,b) => '<td style="text-align:right;font-weight:800;color:'+(v>0?'var(--green)':'var(--muted-2)')+';">'+(v>0?('Rp '+fmt(v)):'-')+'</td>';
     if (isInc) return '<tr class="area-hdr"><td></td><td class="cat-nm">'+racingAreaLabel(g)+'</td><td'+B+'>'+(x.tv>0?fmt(x.tv):'-')+'</td><td style="text-align:right;font-weight:800;"><div>'+fmt(x.av)+'</div><div style="font-size:9px;font-weight:400;color:var(--muted);">'+fmt(x.aq)+' unit</div></td><td style="text-align:right;font-weight:800;">'+fmt(x.ev)+'</td>'+pc+'<td></td>'+sc(tc.a12)+sc(tc.a24)+sc(tc.a36)+arCell(ar.rc,ar.dev)+sc(tc.add)+'<td style="text-align:right;font-weight:800;">'+(tc.total>0?('Rp '+fmt(tc.total)):'-')+'</td></tr>';
-    return '<tr class="area-hdr"><td></td><td class="cat-nm">'+racingAreaLabel(g)+'</td><td'+B+'>'+(x.tv>0?fmt(x.tv):'-')+'</td><td'+B+'>'+fmt(x.aq)+'</td><td'+B+'>'+fmt(x.av)+'</td><td'+B+'>'+fmt(x.eq)+'</td><td'+B+'>'+fmt(x.ev)+'</td>'+mixCells(mx)
+    return '<tr class="area-hdr"><td></td><td class="cat-nm">'+racingAreaLabel(g)+'</td><td'+B+'>'+(x.tv>0?fmt(x.tv):'-')+'</td>'+devCells(ar.dev,ar.val,true)+'<td'+B+'>'+fmt(x.aq)+'</td><td'+B+'>'+fmt(x.av)+'</td><td'+B+'>'+fmt(x.eq)+'</td><td'+B+'>'+fmt(x.ev)+'</td>'+mixCells(mx)
       +'<td'+B+'>'+(x.tv>0?gapTxt(x.gap):'-')+'</td>'+pc+qCells(x,true)+arCell(ar.rc,ar.dev)+'</tr>';
   };
   const rowsOut = racingRowsWithAreas(rows, function(r){ return r.name; });
@@ -9824,14 +9826,14 @@ const sc = (v,b) => '<td style="text-align:right;font-weight:800;color:'+(v>0?'v
     const sx = byStore[r.code]||{rcQty:0,devQty:0};
     const _rowCells = isInc ? ('<td>'+(r.tv>0?fmt(r.tv):'-')+'</td><td style="text-align:right;"><div style="font-weight:700;">'+fmt(r.av)+'</div><div style="font-size:9px;color:var(--muted);">'+fmt(r.aq)+' unit</div></td><td style="text-align:right;">'+fmt(r.ev)+'</td><td style="font-weight:800;'+(low?lowStyle:'')+'">'+(r.pct===null?'-':fmtPct(r.pct))+'</td>'+tecCells(tecRows[r.code])) : null;
     body += '<tr class="store-row-click'+(isSel?' store-row-active':'')+'" onclick="selectRacingRow(\''+String(r.code).replace(/'/g,"\\'")+'\')" title="Klik untuk lihat pencapaian by ERO toko ini"><td>'+escapeHtml(sapCodeOf(r.name))+'</td><td class="cat-nm" style="color:var(--text-strong);font-weight:800;">'+escapeHtml(r.name)+'</td>'
-      +(isInc ? _rowCells : ('<td>'+(r.tv>0?fmt(r.tv):'-')+'</td><td>'+fmt(r.aq)+'</td><td>'+fmt(r.av)+'</td><td>'+fmt(r.eq)+'</td><td>'+fmt(r.ev)+'</td>'+mixCells(sx)
+      +(isInc ? _rowCells : ('<td>'+(r.tv>0?fmt(r.tv):'-')+'</td>'+devCells(sx.devQty,sx.devVal)+'<td>'+fmt(r.aq)+'</td><td>'+fmt(r.av)+'</td><td>'+fmt(r.eq)+'</td><td>'+fmt(r.ev)+'</td>'+mixCells(sx)
       +'<td>'+(r.tv>0?gapTxt(r.gap):'-')+'</td><td style="font-weight:800;'+(low?lowStyle:'')+'">'+(r.pct===null?'-':fmtPct(r.pct))+'</td>'+qCells(r,false)+arCell(sx.rcQty,sx.devQty)))+'</tr>';
     if (isSel) body += '<tr class="ero-expand-row"><td colspan="'+ncol+'" style="padding:0 0 8px 0;border-bottom:1px solid var(--border);">'+eroBox(r)+'</td></tr>';
   });
   const scT = v => '<td style="text-align:right;font-weight:800;color:'+(v>0?'var(--green)':'var(--muted-2)')+';">'+(v>0?('Rp '+fmt(v)):'-')+'</td>';
   const footInc = '<tfoot><tr><td></td><td class="cat-nm" style="font-weight:800;color:var(--text-strong);">TOTAL</td><td style="font-weight:800;">'+(tot.tv>0?fmt(tot.tv):'-')+'</td><td style="text-align:right;font-weight:800;"><div>'+fmt(tot.av)+'</div><div style="font-size:9px;font-weight:400;color:var(--muted);">'+fmt(tot.aq)+' unit</div></td><td style="text-align:right;font-weight:800;">'+fmt(tot.ev)+'</td><td style="font-weight:800;'+(tot.pct!==null&&tot.pct<100?lowStyle:'')+'">'+(tot.pct===null?'-':fmtPct(tot.pct))+'</td><td></td>'+scT(tecTot.a12)+scT(tecTot.a24)+scT(tecTot.a36)+arCell(totRc,totDev)+scT(tecTot.add)+'<td style="text-align:right;font-weight:800;color:var(--text-strong);">'+(tecTot.total>0?('Rp '+fmt(tecTot.total)):'-')+'</td></tr></tfoot>';
   const footAkt = '<tfoot><tr><td></td><td class="cat-nm" style="font-weight:800;color:var(--text-strong);">TOTAL</td><td style="font-weight:800;">'+(tot.tv>0?fmt(tot.tv):'-')+'</td>'
-    +'<td style="font-weight:800;">'+fmt(tot.aq)+'</td><td style="font-weight:800;">'+fmt(tot.av)+'</td><td style="font-weight:800;">'+fmt(tot.eq)+'</td><td style="font-weight:800;">'+fmt(tot.ev)+'</td>'+mixCells(totMix)
+    +devCells(totDev,totDevVal,true)+'<td style="font-weight:800;">'+fmt(tot.aq)+'</td><td style="font-weight:800;">'+fmt(tot.av)+'</td><td style="font-weight:800;">'+fmt(tot.eq)+'</td><td style="font-weight:800;">'+fmt(tot.ev)+'</td>'+mixCells(totMix)
     +'<td style="font-weight:800;">'+(tot.tv>0?gapTxt(tot.gap):'-')+'</td><td style="font-weight:800;'+(tot.pct!==null&&tot.pct<100?lowStyle:'')+'">'+(tot.pct===null?'-':fmtPct(tot.pct))+'</td>'+qCells(tot,true)+arCell(totRc,totDev)+'</tr></tfoot>';
   const viewBtns = '<div class="cap-hide" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;"><span style="font-size:10.5px;color:var(--muted);font-weight:800;">Tampilan:</span>'
     +'<button class="pv-btn'+(isInc?'':' on')+'" onclick="setRacingBoltView(\'aktual\')">📊 Capaian Racing</button>'
