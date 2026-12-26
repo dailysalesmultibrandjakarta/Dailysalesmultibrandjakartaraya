@@ -8189,7 +8189,7 @@ function renderBrandStorePopup(d){
     return '<div class="cat-ero-box" style="margin:4px 0 0 10px;padding:6px 0 2px 10px;border-left:3px solid var(--green);border-top:0;">'+tabs
       +(subType ? typeBoxHtml(code, storeName) : eroBoxHtml(code, storeName))+'</div>';
   }
-  const SM = (bk==='SAMSUNG' && samSummitOn());
+  const SM = false; // kolom TARGET SUMMIT & % SUMMIT dihapus dari Pencapaian by Store
   const AS = (bk==='SAMSUNG' && samAOn()); // kolom tambahan Target Samsung A Series (unit) // kolom tambahan Target Samsung Summit (unit)
   const proj = isProjectionMode();
   const f = d.distinctDays>0 ? d.dim/d.distinctDays : 0;
@@ -8914,9 +8914,9 @@ function renderSamSchemePopup(d){
     +'<tr>'+T.map(function(t){ return '<th style="font-size:10.5px;">'+escapeHtml(t.label)+'<br><span style="font-weight:600;opacity:.8;">min '+t.min+'</span></th>'; }).join('')+'<th>SL/JSL</th><th>TSH</th><th>LOB</th></tr></thead>';
   const table = c.rows.length ? '<div class="pivot-wrap"><table class="pivot-tbl">'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
     : '<div class="cat-hint">Belum ada penjualan tipe skema insentif Samsung pada periode ini.</div>';
-  const scheme = '<h4 style="margin-top:14px;">📋 Nominal Insentif / unit</h4><div class="pivot-wrap"><table class="pivot-tbl"><thead><tr><th style="text-align:left;">Type</th><th>untuk SL/JSL</th><th>untuk TSH</th><th>untuk LOB</th><th>Minimal Qty SO per store</th></tr></thead><tbody>'
+  const scheme = '<div class="cap-hide"><h4 style="margin-top:14px;">📋 Nominal Insentif / unit</h4><div class="pivot-wrap"><table class="pivot-tbl"><thead><tr><th style="text-align:left;">Type</th><th>untuk SL/JSL</th><th>untuk TSH</th><th>untuk LOB</th><th>Minimal Qty SO per store</th></tr></thead><tbody>'
     +T.map(function(t){ return '<tr><td style="text-align:left;">'+escapeHtml(t.label)+'</td><td>'+fmt(t.sl)+'</td><td>'+fmt(t.tsh)+'</td><td>'+fmt(t.lob)+'</td><td>'+t.min+' unit</td></tr>'; }).join('')
-    +'</tbody></table></div>';
+    +'</tbody></table></div></div>';
   const tabs = '<div class="pv-ctl cap-hide" style="margin:4px 0 8px;"><button class="pv-btn" onclick="openBrandRacing(\'SAMSUNG\')">🏁 Target Summit</button><button class="pv-btn on">💰 Skema Insentif</button></div>';
   const ctl = '<div class="pv-ctl"><span class="lbl">ERO:</span><button class="pv-btn'+(showEro?' on':'')+'" onclick="toggleSamSchemeEro()">'+(showEro?'Tampil':'Sembunyi')+'</button>'
     +schemeInfoChips(c.start, c.end)+'</div>';
