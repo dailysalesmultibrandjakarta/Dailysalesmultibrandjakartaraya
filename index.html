@@ -2528,6 +2528,9 @@ function parseWorkbook(wb, fileName){
     if (!row || row.every(c=>c===null||c==='')) continue;
     const siteDesc = canonStoreName(row[col.site_desc]!==null&&row[col.site_desc]!==undefined? String(row[col.site_desc]).trim() : '');
     let category = row[col.category]!==null&&row[col.category]!==undefined? String(row[col.category]).trim() : '';
+    // Samakan ejaan kategori: DEVICE / device / Handphone / HP = Device (tampil "Handphone"); kategori lain tidak peka huruf besar-kecil.
+    if (/^(device|handphone|hp)$/i.test(category)) category = 'Device';
+    else category = CATEGORY_ORDER.find(c => c.toLowerCase()===category.toLowerCase()) || category;
     let brand = col.brand_name!==-1 && row[col.brand_name]!=null? String(row[col.brand_name]).trim() : '';
     // XL 5G+ Bebas Internet (PL Bebas Internet 3/6/12 bulan; mulai efektif 07 Des 2026): material 2500020982 (3M), 2500020731 (6M), 2500020732 (12M)
     // selalu dihitung sebagai Operator XL (kategori Operator, brand XL Axiata), apa pun brand/kategori di export.
