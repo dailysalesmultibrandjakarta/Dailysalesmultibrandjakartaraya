@@ -952,6 +952,13 @@ body.theme-soft .stk-pv table.pivot-tbl.pv-hp tr.pv-store td[style*="background:
 .stk-chip i{font-style:normal;background:var(--sub);color:var(--green);border-radius:999px;padding:1px 8px;font-weight:800;font-size:11px;font-variant-numeric:tabular-nums;}
 .stk-chip.on{background:var(--green);border-color:var(--green);color:var(--card);}
 .stk-chip.on i{background:var(--card);color:var(--green);}
+/* Komparasi Toko: tab, filter, kotak cari dan Pilih toko tetap satu baris di layar lebar */
+@media (min-width:900px){
+.stk-bar.stk-one.stk-cmprow{flex-wrap:nowrap !important;gap:4px !important;}
+.stk-bar.stk-one.stk-cmprow .stk-tab,.stk-bar.stk-one.stk-cmprow .stk-catbtn{padding:4px 6px !important;gap:4px;}
+.stk-bar.stk-one.stk-cmprow select{max-width:115px !important;min-width:0;flex:0 1 auto !important;}
+.stk-bar.stk-one.stk-cmprow>input.stk-in{flex:1 1 60px !important;width:60px !important;min-width:60px;max-width:180px;}
+}
 </style>
 <style id="pay-css">
 .pay-note{font-size:11px;color:var(--muted);margin:8px 0 2px;line-height:1.45;}
@@ -11390,13 +11397,18 @@ function stkCmpSort(i,f){
   c.cso = (!o || o.n!==name || o.f!==f) ? {n:name,f:f,dir:1} : (o.dir===1 ? {n:name,f:f,dir:-1} : null);
   c.all=false; render();
 }
+/* tukar posisi kolom toko pada perbandingan */
+function stkCsSwap(){ const c=stk(); (c.cs||[]).reverse(); render(); }
+function stkCmpCtl(D){
+  return '<input class="stk-in" data-focuskey="stkcq" value="'+stkEsc(stk().cq)+'" placeholder="Cari barang/model, mis. iphone 17 / A6X 6/256" oninput="stkIn(\'cq\',this)" style="width:170px;margin:0;">';
+}
 function stkViewCmp(D){
   const c = stk(), q = c.cq.toLowerCase().split(/\s+/).filter(Boolean), names = Object.keys(D.scope).sort();
   const hit = function(r){ const t=(r.name+' '+r.brand).toLowerCase(); return q.every(function(w){ return t.indexOf(w)>=0; }); };
   c.cs = c.cs||[];
   const csel = c.cs.filter(function(n){ return n in D.scope; });
   const chips = csel.length ? '<div class="stk-chips" style="margin:4px 0 8px;">'+csel.map(function(n){ return '<a href="#" class="stk-chip" title="Klik untuk hapus" onclick="stkCsToggle(\''+encodeURIComponent(n)+'\');return false;">'+stkEsc(n)+' <span style="color:var(--red);padding-right:6px;">✕</span></a>'; }).join('')+'</div>' : '';
-  const bar = '<div class="stk-bar"><input class="stk-in" data-focuskey="stkcq" value="'+stkEsc(c.cq)+'" placeholder="Cari barang/model, mis. iphone 17 / A6X 6/256" oninput="stkIn(\'cq\',this)" style="min-width:240px;">'+stkCsDropdown(D)+'</div>'+chips;
+  const bar = chips;
   const items = stkItems(D).filter(function(r){ return !q.length || hit(r); });
   if (!q.length && csel.length<2) return bar+'<div class="empty-note x-note">Ketik nama barang/model untuk membandingkan stok antar toko, atau klik <b>Pilih toko</b> lalu centang toko yang ingin dibandingkan (dua, tiga, atau sebanyak apa pun, tanpa batas).</div>';
   if (csel.length>=2){
@@ -11406,13 +11418,13 @@ function stkViewCmp(D){
       .sort(function(x,y){ return (y.spread-x.spread)||(y.tot-x.tot); });
     /* filter stok 0: '' = semua, '*' = 0 di salah satu toko, nama toko = 0 di toko itu */
     const isZero = function(o,n){ return (o.q[n]||0)<=0; };
-    const zf = (c.z==='*' || csel.indexOf(c.z)>=0) ? c.z : '';
+    const zf = csel.indexOf(c.z)>=0 ? c.z : '';
     const zPass = function(o,z){ return !z || (z==='*' ? csel.some(function(n){ return isZero(o,n); }) : isZero(o,z)); };
-    const zBtn = [['','Semua barang'],['*','Ada stok 0']].concat(csel.map(function(n){ return [n,'Stok 0 di '+n]; })).map(function(x){
+    const zBtn = [['','Semua barang']].concat(csel.map(function(n){ return [n,'Stok 0 di '+n]; })).map(function(x){
       const on = zf===x[0];
-      return '<button type="button" class="stk-catbtn" aria-pressed="'+on+'" style="'+(on?'border-color:var(--red);color:var(--red);':'')+'" onclick="stkSet(\'z\',decodeURIComponent(\''+encodeURIComponent(x[0]).replace(/'/g,'%27')+'\'))">'+(on?'✓ ':'')+stkEsc(x[1])+' ('+fmt(allRows.filter(function(o){ return zPass(o,x[0]); }).length)+')</button>';
+      return '<button type="button" class="stk-catbtn" aria-pressed="'+on+'" style="'+(on?'border-color:var(--red);color:var(--red);':'')+'" onclick="stkSet(\'z\',decodeURIComponent(\''+encodeURIComponent(on?'':x[0]).replace(/'/g,'%27')+'\'))">'+(on?'✓ ':'')+stkEsc(x[1])+' ('+fmt(allRows.filter(function(o){ return zPass(o,x[0]); }).length)+')</button>';
     }).join('');
-    const zBar = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;">'+zBtn+'</div>';
+    const zBar = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;">'+zBtn+'<button type="button" class="stk-catbtn" onclick="stkCsSwap()" title="Tukar posisi kolom toko">⇄ Balik urutan toko</button></div>';
     const rows = allRows.filter(function(o){ return zPass(o,zf); });
     if (zf && zf!=='*') rows.sort(function(x,y){ return y.tot-x.tot; });
     c.cmpSel = csel;
@@ -11674,7 +11686,7 @@ function renderStockCard(d){
   const key = 'stock', c = stk();
   const D = stkData((c.view==='dos'||c.view==='svs') ? STK_DOS_WIN : 0);
   stkSyncStore();
-  const tabs = [['store','🏬 Stok per Toko'],['dos','📦 DOS Barang'],['svs','📈 Sales vs Stock'],['aging','⏳ AGING'],['cmp','⚖️ Komparasi Toko']].map(function(t){ return '<button class="stk-tab'+(c.view===t[0]?' on':'')+'" onclick="stkSet(\'view\',\''+t[0]+'\')">'+t[1]+'</button>'; }).join('')+(D?(stk().view==='dos'?stkStDropdown():stkCatDropdown(D)):'');
+  const tabs = [['store','🏬 Stok per Toko'],['dos','📦 DOS Barang'],['svs','📈 Sales vs Stock'],['aging','⏳ AGING'],['cmp','⚖️ Komparasi Toko']].map(function(t){ return '<button class="stk-tab'+(c.view===t[0]?' on':'')+'" onclick="stkSet(\'view\',\''+t[0]+'\')">'+t[1]+'</button>'; }).join('')+(c.view==='cmp'&&D?stkCsDropdown(D):'')+(D?(stk().view==='dos'?stkStDropdown():stkCatDropdown(D)):'');
   let body;
   const upBtn = state.locked ? '' : '<button class="stk-tab" onclick="triggerStockUpload()" title="Upload master data stock (Stock.xlsx)">📤 Upload Stock</button>';
   if (!D) body = '<div class="empty-note x-note">Master data stock belum ada. Upload file <b>Stock.xlsx</b> ke folder/repo yang sama dengan dashboard (kolom: Article, Article Description, Plant, Name 1, Brand Name, Batch, Quantity, SN Fisik)'+(state.locked?'':' atau klik <b>📤 Upload Stock</b>')+', lalu muat ulang.</div>'+(upBtn?'<div class="stk-bar">'+upBtn+'</div>':'');
@@ -11692,7 +11704,7 @@ function renderStockCard(d){
     const luTxt = luDMY + (D.S.date ? ' · ' + D.S.date + (D.S.time ? ' ' + D.S.time : '') : '');
     const luKpi = '<div class="stk-kpi stk-lu"><div class="stk-kl">LAST UPDATE</div><div class="stk-kv">'+luTxt+'</div></div>';
     body = '<div class="stk-kpis">'+luKpi+kp('Total Stok',fmt(qD+qA)+' unit')+kp('Toko / SKU',D.stores.length+' / '+fmt(D.arts.length))+kp('DOS Device',iD.dos==null?'–':pf(iD.dos)+' hr',iD.c)+kp('DOS Aksesoris',iA.dos==null?'–':pf(iA.dos)+' hr',iA.c)+((c.view==='dos'||c.view==='svs') ? kp('Sales vs Stock','<span style="color:'+stkSvs(qD,sD).c+';">Device '+stkSvs(qD,sD).t+'</span>'+(c.view==='svs'?'':' · <span style="color:'+stkSvs(qA,sA).c+';">Aks. '+stkSvs(qA,sA).t+'</span>')+'') : '')+kp('SKU Kritis / Slow','<span onclick="stkKpiStatus(\'KH\')" title="Klik untuk lihat daftar SKU Kritis" style="cursor:pointer;text-decoration:underline dotted;">'+kritis+'</span> / <span onclick="stkKpiStatus(\'Slow\')" title="Klik untuk lihat daftar SKU Slow" style="cursor:pointer;text-decoration:underline dotted;color:var(--blue);">'+slow+'</span>',kritis?'var(--red)':null)+'</div>'
-      +'<div class="stk-bar stk-one">'+tabs+upBtn+ctl+'</div>'+(c.view==='store'?stkViewStore(D):c.view==='dos'?stkViewDos(D):c.view==='svs'?stkViewSvs(D):c.view==='aging'?stkViewAging(D):stkViewCmp(D))
+      +'<div class="stk-bar stk-one'+(c.view==='cmp'?' stk-cmprow':'')+'">'+tabs+upBtn+ctl+(c.view==='cmp'&&D?stkCmpCtl(D):'')+'</div>'+(c.view==='store'?stkViewStore(D):c.view==='dos'?stkViewDos(D):c.view==='svs'?stkViewSvs(D):c.view==='aging'?stkViewAging(D):stkViewCmp(D))
       +'<div class="empty-note x-note">Sumber stok: <b>'+stkEsc(D.S.src||'sheet Stock')+'</b> · Stok per '+formatDateLabelShort(D.S.date||D.end)+(D.S.date?'':' (mengikuti transaksi terakhir)')+' · penjualan '+formatDateLabelShort(D.start)+' – '+formatDateLabelShort(D.end)+' ('+D.days+' hari) · DOS = stok ÷ rata-rata jual per hari'+((c.view==='dos'||c.view==='svs')?' · tab DOS Barang / Sales vs Stock dihitung dari penjualan '+STK_DOS_WIN+' hari · <b>Sales vs Stock</b> = Terjual '+STK_DOS_WIN+' hari &divide; Stok sekarang (&ge;100% = penjualan sudah melebihi stok; &lt;100% = stok lebih besar dari penjualan) · <b>Rotasi</b> = toko yang stoknya lebih dari kebutuhan '+STK_DOS_WIN+' hari penjualan (angka = unit kelebihan yang bisa dipindah ke toko lain; barang tak terjual = seluruh stok)':'')+' · ikut filter Area/Channel/Toko di atas.</div>';
   }
   return '<div class="card'+(state.collapsed[key]?' collapsed':'')+'">'+sectionTitleWithToggle(key,'📦 STOCK MONITORING')+collapsibleBody(key, body)+'</div>';
