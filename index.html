@@ -11384,6 +11384,12 @@ function stkCatDropdown(D){
   }
   return h+'</span>';
 }
+/* klik judul Stok/DOS: terkecil -> terbanyak -> urutan awal */
+function stkCmpSort(i,f){
+  const c=stk(), name=(c.cmpSel||[])[i], o=c.cso;
+  c.cso = (!o || o.n!==name || o.f!==f) ? {n:name,f:f,dir:1} : (o.dir===1 ? {n:name,f:f,dir:-1} : null);
+  c.all=false; render();
+}
 function stkViewCmp(D){
   const c = stk(), q = c.cq.toLowerCase().split(/\s+/).filter(Boolean), names = Object.keys(D.scope).sort();
   const hit = function(r){ const t=(r.name+' '+r.brand).toLowerCase(); return q.every(function(w){ return t.indexOf(w)>=0; }); };
@@ -11396,18 +11402,38 @@ function stkViewCmp(D){
   if (csel.length>=2){
     const m = {};
     items.forEach(function(r){ if (csel.indexOf(r.d)<0) return; const o = m[r.art] || (m[r.art] = {name:r.name, q:{}, s:{}}); o.q[r.d] = (o.q[r.d]||0)+r.qty; o.s[r.d] = (o.s[r.d]||0)+r.sold; });
-    const rows = Object.keys(m).map(function(k){ const o=m[k]; const qs=csel.map(function(n){ return o.q[n]||0; }); o.tot=qs.reduce(function(a,b){ return a+b; },0); o.spread=Math.max.apply(null,qs)-Math.min.apply(null,qs); return o; })
+    const allRows = Object.keys(m).map(function(k){ const o=m[k]; const qs=csel.map(function(n){ return o.q[n]||0; }); o.tot=qs.reduce(function(a,b){ return a+b; },0); o.spread=Math.max.apply(null,qs)-Math.min.apply(null,qs); return o; })
       .sort(function(x,y){ return (y.spread-x.spread)||(y.tot-x.tot); });
+    /* filter stok 0: '' = semua, '*' = 0 di salah satu toko, nama toko = 0 di toko itu */
+    const isZero = function(o,n){ return (o.q[n]||0)<=0; };
+    const zf = (c.z==='*' || csel.indexOf(c.z)>=0) ? c.z : '';
+    const zPass = function(o,z){ return !z || (z==='*' ? csel.some(function(n){ return isZero(o,n); }) : isZero(o,z)); };
+    const zBtn = [['','Semua barang'],['*','Ada stok 0']].concat(csel.map(function(n){ return [n,'Stok 0 di '+n]; })).map(function(x){
+      const on = zf===x[0];
+      return '<button type="button" class="stk-catbtn" aria-pressed="'+on+'" style="'+(on?'border-color:var(--red);color:var(--red);':'')+'" onclick="stkSet(\'z\',decodeURIComponent(\''+encodeURIComponent(x[0]).replace(/'/g,'%27')+'\'))">'+(on?'✓ ':'')+stkEsc(x[1])+' ('+fmt(allRows.filter(function(o){ return zPass(o,x[0]); }).length)+')</button>';
+    }).join('');
+    const zBar = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;">'+zBtn+'</div>';
+    const rows = allRows.filter(function(o){ return zPass(o,zf); });
+    if (zf && zf!=='*') rows.sort(function(x,y){ return y.tot-x.tot; });
+    c.cmpSel = csel;
+    const so = c.cso && csel.indexOf(c.cso.n)>=0 ? c.cso : null;
+    if (so){
+      const val = function(o){ const qv=o.q[so.n]||0; return so.f==='q' ? qv : stkInfo(qv, o.s[so.n]||0, D.days).dos; };
+      rows.sort(function(x,y){ const a=val(x), b=val(y); if (a==null||b==null) return (a==null)-(b==null) || (y.tot-x.tot); return (a-b)*so.dir || (y.tot-x.tot); });
+    }
     const shown = c.all ? rows.length : 150;
     const tb = rows.slice(0,shown).map(function(r){
-      const cells = csel.map(function(n){ const qv=r.q[n]||0, i=stkInfo(qv, r.s[n]||0, D.days); return '<td>'+fmt(qv)+'</td><td style="color:'+i.c+';font-weight:800;">'+(i.dos==null?'–':(i.dos>=100?'>99':pf(i.dos)))+'</td>'; }).join('');
+      const cells = csel.map(function(n){ const qv=r.q[n]||0, i=stkInfo(qv, r.s[n]||0, D.days); return '<td'+(qv<=0?' style="background:rgba(239,68,68,.18);color:var(--red);font-weight:800;"':'')+'>'+fmt(qv)+'</td><td style="color:'+i.c+';font-weight:800;">'+(i.dos==null?'–':(i.dos>=100?'>99':pf(i.dos)))+'</td>'; }).join('');
       return '<tr><td class="cmp-name" style="text-align:left;">'+stkEsc(r.name)+'</td>'+cells+'<td style="font-weight:800;">'+fmt(r.tot)+'</td><td style="font-weight:800;color:'+(r.spread>0?'var(--yellow)':'var(--muted)')+';">'+fmt(r.spread)+'</td></tr>'; }).join('');
     const totQ = {}, totS = {}; rows.forEach(function(r){ csel.forEach(function(n){ totQ[n]=(totQ[n]||0)+(r.q[n]||0); totS[n]=(totS[n]||0)+(r.s[n]||0); }); });
     const grand = csel.reduce(function(a,n){ return a+(totQ[n]||0); },0);
     const trow = '<tr style="font-weight:800;"><td class="cmp-name" style="text-align:left;">TOTAL ('+rows.length+' barang)</td>'+csel.map(function(n){ const i=stkInfo(totQ[n]||0,totS[n]||0,D.days); return '<td>'+fmt(totQ[n]||0)+'</td><td style="color:'+i.c+';">'+(i.dos==null?'–':(i.dos>=100?'>99':pf(i.dos)))+'</td>'; }).join('')+'<td>'+fmt(grand)+'</td><td></td></tr>';
     const head1 = '<tr class="cmp-h1"><th rowspan="2" class="cmp-fix" style="text-align:left;position:sticky;left:0;background:var(--sub);">Barang</th>'+csel.map(function(n){ return '<th colspan="2" style="min-width:150px;">'+stkEsc(n)+'</th>'; }).join('')+'<th rowspan="2" class="cmp-fix">Total</th><th rowspan="2" class="cmp-fix">Selisih<br>(maks−min)</th></tr>';
-    const head2 = '<tr class="cmp-h2">'+csel.map(function(){ return '<th>Stok</th><th>DOS</th>'; }).join('')+'</tr>';
-    return bar+'<div class="stk-scroll"><table class="stk-tbl">'+head1+head2+tb+trow+'</table></div>'+stkMore(rows.length, shown)+'<div class="empty-note x-note">Membandingkan '+csel.length+' toko berdampingan. Diurutkan dari selisih stok terbesar antar toko (kandidat transfer). Selisih = stok terbanyak − stok tersedikit di antara toko terpilih. Geser tabel ke samping bila toko banyak.</div>';
+    const head2 = '<tr class="cmp-h2">'+csel.map(function(n,i){ return [['q','Stok'],['d','DOS']].map(function(h){
+      const on = so && so.n===n && so.f===h[0];
+      return '<th aria-sort="'+(on?(so.dir===1?'ascending':'descending'):'none')+'"><button type="button" onclick="stkCmpSort('+i+',\''+h[0]+'\')" title="Klik: terkecil, klik lagi: terbanyak, klik ketiga: urutan awal" style="all:unset;cursor:pointer;display:block;width:100%;'+(on?'color:var(--green);':'')+'">'+h[1]+' '+(on?(so.dir===1?'▲':'▼'):'⇅')+'</button></th>';
+    }).join(''); }).join('')+'</tr>';
+    return bar+zBar+'<div class="stk-scroll"><table class="stk-tbl">'+head1+head2+tb+trow+'</table></div>'+stkMore(rows.length, shown)+'<div class="empty-note x-note">Membandingkan '+csel.length+' toko berdampingan. Urutan awal dari selisih stok terbesar antar toko (kandidat transfer); klik judul Stok atau DOS untuk mengurutkan. Selisih = stok terbanyak − stok tersedikit di antara toko terpilih. Geser tabel ke samping bila toko banyak.</div>';
   }
   const m = {};
   items.forEach(function(r){ const o = m[r.d] || (m[r.d] = {d:r.d, area:D.scope[r.d], qty:0, sold:0}); o.qty += r.qty; o.sold += r.sold; });
