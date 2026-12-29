@@ -3362,10 +3362,10 @@ function renderRcDemoList(d, selStore){
   return head+'<div class="pivot-wrap" style="overflow-x:auto;"><table class="pivot-tbl pv-hp"><thead><tr><th>#</th><th>No Invoice</th><th>Tanggal</th><th>Sales (ERO)</th><th>Tipe Device</th><th>Qty</th><th>Value</th></tr></thead><tbody>'+body
     +'</tbody><tfoot><tr class="pv-total"><td></td><td style="text-align:left;">TOTAL</td><td></td><td></td><td></td><td>'+nf(tq)+'</td><td>'+nf(tv)+'</td></tr></tfoot></table></div>';
 }
-// Take out Vivo di popup "Pencapaian Vivo - by Store" (& By ERO-nya): invoice borongan (>=3 unit Device) + device demo/demolive. Default AKTIF.
+// Take out Vivo di popup "Pencapaian Vivo - by Store" (& By ERO-nya): hanya device demo/demolive (borongan TETAP dihitung). Default AKTIF.
 function brandTakeOutOn(bk){ return bk==='VIVO' && !state.vivoTakeOutOff; }
 function toggleVivoTakeOut(){ state.vivoTakeOutOff = !state.vivoTakeOutOff; render(); }
-function brandPopupRecs(recs, bk){ return brandTakeOutOn(bk) ? dropRcRecs(recs) : recs; }
+function brandPopupRecs(recs, bk){ return brandTakeOutOn(bk) ? recs.filter(function(r){ return !recIsDemo(r); }) : recs; }
 function toggleAccTakeOut(){ state.catAccTakeOut = !state.catAccTakeOut; render(); }
 function togglePerfSim(){ state.perfSimOn = !state.perfSimOn; if (state.perfSimOn) state.collapsed['store'] = false; render(); }
 function setPerfSimTarget(v){ const n = parseFloat(String(v).replace(',','.')); if (isFinite(n) && n>0 && n<=500) state.perfSimTarget = n; render(); }
@@ -8322,8 +8322,8 @@ function renderBrandStorePopup(d){
     +'<td style="font-weight:800;'+(tPct!==null&&tPct<100?lowStyle:'')+'">'+fmtPct(tPct)+'</td>'+smHdrCells(rows)+aHdrCells(rows)+'</tr></tfoot>';
   return '<div class="cat-overlay" onclick="if(event.target===this)toggleBrandStore(null)">'
     +'<div class="cat-detail">'
-    +'<div class="cat-detail-title"><span>Pencapaian '+escapeHtml(brand.label)+' &ndash; by Store'+(brandTakeOutOn(bk)?' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa borongan &amp; demolive</span>':'')+'</span><span style="display:flex;gap:6px;align-items:center;">'
-      +(bk==='VIVO' ? '<span class="x cap-hide" style="border:1px solid var(--border);'+(brandTakeOutOn(bk)?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleVivoTakeOut()" title="Take out Vivo borongan (invoice berisi 3 unit Device ke atas) &amp; demolive'+(brandTakeOutOn(bk)?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>' : '')
+    +'<div class="cat-detail-title"><span>Pencapaian '+escapeHtml(brand.label)+' &ndash; by Store'+(brandTakeOutOn(bk)?' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa demolive</span>':'')+'</span><span style="display:flex;gap:6px;align-items:center;">'
+      +(bk==='VIVO' ? '<span class="x cap-hide" style="border:1px solid var(--border);'+(brandTakeOutOn(bk)?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleVivoTakeOut()" title="Take out Vivo demolive'+(brandTakeOutOn(bk)?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>' : '')
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="openBrandPivot(\''+bk+'\')" title="Tampilkan sebagai tabel pivot Store + ERO">📊 By ERO</span>'
       +''
@@ -8335,7 +8335,7 @@ function renderBrandStorePopup(d){
     +'</div>'
     +'<div class="achv-table-wrap"><table>'+head+'<tbody>'+body+'</tbody>'+foot+'</table></div>'
     +'<div class="cat-hint x-note" style="margin-top:6px;">\uD83D\uDC46 Klik nama toko untuk melihat penjualan by ERO &amp; barang terjual by Tipe di toko tersebut.</div>'
-    +(brandTakeOutOn(bk) ? '<div class="cat-note">*Take out aktif: '+fmt(outQty)+' unit Vivo (value '+fmt(outVal)+') dari invoice borongan (&ge;3 unit Device) dan demolive tidak dihitung. Klik 🚫 untuk melihat angka penuh.</div>' : '')
+    +(brandTakeOutOn(bk) ? '<div class="cat-note">*Take out aktif: '+fmt(outQty)+' unit Vivo (value '+fmt(outVal)+') demolive tidak dihitung (borongan tetap dihitung). Klik 🚫 untuk melihat angka penuh.</div>' : '')
     +'<div class="cat-note">*Dikelompokkan per TSH/Area (baris oranye = subtotal TSH/Area). Target per toko = angka yang Anda isi lewat Isi / Edit Target per Toko; bila belum diisi, dipakai perkiraan proporsional = target toko &times; porsi target brand ini terhadap target keseluruhan. GAP = MTD Value &minus; Target. Sel % merah = belum mencapai 100%.</div>'
   +'</div></div>';
 }
@@ -9514,7 +9514,7 @@ function racingCompute(key, d){
   const stores = (d.stores||[]).filter(s=>!racingStoreExcludedFor(item, s.site_desc) || ((item.key==='oppo' || item.key==='vivo' || item.key==='vivo3jt' || (item.auto||item.isModel)) && (function(){ const t = racingStoreTarget(s.site_desc, s.site_code)[key] || {}; return (t.q>0 || t.pu>0); })())).sort((a,b)=>String(a.site_desc).localeCompare(String(b.site_desc),'id')); // Racing brand, Operator & Boltech: toko channel Erablue/Operator/JB tidak ikut racing (di-take out)
   const byCode = {}; const agg = {};
   stores.forEach(s=>{ byCode[s.site_code]=s; byCode[s.site_desc]=s; agg[s.site_code]={v:0,q:0}; });
-  const srcRecs = brandPopupRecs(sameAsStore ? (d.filtered||[]) : (raw.records||[]), item.brand); // Vivo: ikut tombol 🚫 (borongan & demolive)
+  const srcRecs = brandPopupRecs(sameAsStore ? (d.filtered||[]) : (raw.records||[]), item.brand); // Vivo: ikut tombol 🚫 (demolive saja)
   srcRecs.forEach(r=>{
     if (!sameAsStore && (r[0]<start || r[0]>end)) return;
     if (!racingMatch(item, r)) return;
@@ -10098,9 +10098,9 @@ function renderRacingPopup(d, optKey, opts){
   if (opts.embed) return inner;
   return '<div class="cat-overlay" onclick="if(event.target===this)closeRacing()">'
     +'<div class="cat-detail" style="max-width:min(1300px,98vw);">'
-    +'<div class="cat-detail-title"><span>🏁 '+(item.key==='b_SAMSUNG' ? 'RACING SAMSUNG' : 'Pencapaian Racing '+escapeHtml(item.label)+' &ndash; by Store')+(item.group==='boltech' && state.catRcTakeOut && state.racingFrom==='Repair Contract' ? ' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa invoice borongan (&ge;3 HP) &amp; device demo</span>' : '')+(brandTakeOutOn(item.brand) ? ' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa borongan &amp; demolive</span>' : '')+'</span><span style="display:flex;gap:6px;align-items:center;">'
+    +'<div class="cat-detail-title"><span>🏁 '+(item.key==='b_SAMSUNG' ? 'RACING SAMSUNG' : 'Pencapaian Racing '+escapeHtml(item.label)+' &ndash; by Store')+(item.group==='boltech' && state.catRcTakeOut && state.racingFrom==='Repair Contract' ? ' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa invoice borongan (&ge;3 HP) &amp; device demo</span>' : '')+(brandTakeOutOn(item.brand) ? ' <span style="color:var(--yellow);font-size:.8em;">&middot; tanpa demolive</span>' : '')+'</span><span style="display:flex;gap:6px;align-items:center;">'
       +'<span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span>'
-      +(item.brand==='VIVO' ? '<span class="x cap-hide" style="border:1px solid var(--border);'+(brandTakeOutOn('VIVO')?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleVivoTakeOut()" title="Take out Vivo borongan &amp; demolive'+(brandTakeOutOn('VIVO')?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>' : '')
+      +(item.brand==='VIVO' ? '<span class="x cap-hide" style="border:1px solid var(--border);'+(brandTakeOutOn('VIVO')?'background:rgba(255,200,60,.35);':'')+'" onclick="toggleVivoTakeOut()" title="Take out Vivo demolive'+(brandTakeOutOn('VIVO')?' (AKTIF - klik untuk matikan)':'')+'">🚫</span>' : '')
       +back
       +'<span class="x cap-hide" onclick="closeRacing()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
     +(samOnly ? '' : '<h4>🏬 BY STORE</h4>')
