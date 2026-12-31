@@ -6377,13 +6377,15 @@ function renderCategoryCard(d){
 
   let groupHtml = '';
   ['device','acc','vas'].forEach(g=>{
-    const t = getEffectiveTargets().category['_group_'+g] || 0;
-    const {pct, hasTarget} = periodPct(t, d.byGroup[g], d);
+    // Gauge ACC hanya menghitung Accessories (tanpa CE & Laptop).
+    const tKey = g==='acc' ? 'Accessories' : '_group_'+g;
+    const t = getEffectiveTargets().category[tKey] || 0;
+    const {pct, hasTarget} = periodPct(t, g==='acc' ? ((d.byCategory.Accessories||{}).omzet||0) : d.byGroup[g], d);
     groupHtml += '<div class="group-item">'
       +gaugeSVG(pct, 80)
       +'<div class="g-lbl">'+GROUP_LABEL[g]+'</div>'
       +'<div class="g-val">'+fmtPct(hasTarget?pct:null)+'</div>'
-      +'<div class="g-tgt">Tgt '+editableNum(t, canEditTargets(), 'category', '_group_'+g)+'</div>'
+      +'<div class="g-tgt">Tgt '+editableNum(t, canEditTargets(), 'category', tKey)+'</div>'
     +'</div>';
   });
 
@@ -6415,6 +6417,7 @@ function renderCategoryCard(d){
     const gQty = {device:0, acc:0, vas:0};
     (d.filtered||[]).forEach(r=>{ const g = GROUP_MAP[r[2]]; if (g) gQty[g] += (r[4]||0); });
     const gTot = gQty.device+gQty.acc+gQty.vas;
+    gQty.acc = (d.byCategory.Accessories||{}).qty||0; // gauge ACC: Accessories saja
     groupHtml = '';
     ['device','acc','vas'].forEach(g=>{
       const sh = gTot>0 ? gQty[g]/gTot*100 : null;
