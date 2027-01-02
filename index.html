@@ -2098,7 +2098,8 @@ const STORE_ALIASES = {
 const CLOSED_STORES = {
   'HYPERMART DAAN MOGOT':'G190', 'LOTTEMART TAMAN SURYA':'G065', 'HYPERMART PURI INDAH':'G055',
   'ERAFONE MB PALMERAH UTARA':'E697', 'ERAFONE TANJUNG DUREN':'E664', 'MEGASTORE GROGOL PETAMBURAN':'M132',
-  'GALERI ISAT KPPTI':'Q002', 'GALERI ISAT MANGGA DUA':'Q012', 'ERAFONE RUKO CEMPAKA PUTIH':'E420'
+  'GALERI ISAT KPPTI':'Q002', 'GALERI ISAT MANGGA DUA':'Q012', 'ERAFONE RUKO CEMPAKA PUTIH':'E420',
+  'ERAFONE MB KH MANSYUR TANAH ABANG':'E682', 'ERAFONE JB DOSS RATU PLAZA':'F133'
 };
 function isClosedStore(nameOrCode){
   const k = String(nameOrCode==null?'':nameOrCode).trim().toUpperCase().replace(/\s+/g,' ');
@@ -2936,7 +2937,7 @@ function cacheOp(mode, key, val){
 /* Tanda versi kode pembaca data: otomatis berubah bila fungsi parser diubah, sehingga cache lama tidak dipakai. */
 function parserSig(){
   try{
-    const t = [parseWorkbook, parseStockWs, readStockFile, payParseWorkbook, readMasterWb, parseRacingSheet, applyRacingBaru, racingKeyFromName, racingAutoModel, racingReno17Key, canonStoreName, excelDateToISO].map(String).join('|'); // parseRacingSheet dkk ikut dihitung: perubahan pembaca Target Racing (mis. target Oppo All Type) harus membuang cache/data siap-pakai lama
+    const t = [parseWorkbook, parseStockWs, readStockFile, payParseWorkbook, readMasterWb, parseRacingSheet, applyRacingBaru, racingKeyFromName, racingAutoModel, racingReno17Key, canonStoreName, excelDateToISO].map(String).join('|') + JSON.stringify(CLOSED_STORES); // parseRacingSheet dkk ikut dihitung: perubahan pembaca Target Racing (mis. target Oppo All Type) harus membuang cache/data siap-pakai lama
     let h = 5381; for (let i=0;i<t.length;i++) h = ((h<<5)+h+t.charCodeAt(i))|0;
     return 'p' + (h>>>0).toString(36);
   }catch(e){ return 'p0'; }
