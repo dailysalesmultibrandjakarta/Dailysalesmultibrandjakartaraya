@@ -2783,24 +2783,15 @@ function parseWorkbook(wb, fileName){
 
   /* ---- 3) Riwayat Bulanan: histori Total Sales per bulan, untuk hitung MoM/YoY/YTD ---- */
   const monthlyHistory = [];
-  const storeHistory = {}; // Riwayat Bulanan per toko (kolom D 'Toko', opsional): nama toko -> {'2025-1': total}
   if (historySheetName){
     const hrows = XLSX.utils.sheet_to_json(wb.Sheets[historySheetName], {header:1, defval:null, raw:true});
     const hHeaderIdx = findHeaderRowIndex(hrows, 'tahun');
     if (hHeaderIdx!==-1){
-      const hasStoreCol = /toko|store/i.test(String(hrows[hHeaderIdx][3]||''));
       for (let i=hHeaderIdx+1;i<hrows.length;i++){
         const row = hrows[i];
         if (!row || row[0]==null || row[1]==null) continue;
         const total = Number(row[2]);
         if (!isFinite(total) || total<=0) continue;
-        const storeName = hasStoreCol && row[3]!=null ? String(row[3]).trim() : '';
-        if (storeName){
-          const nm = canonStoreName(storeName), k = Number(row[0])+'-'+Number(row[1]);
-          if (!storeHistory[nm]) storeHistory[nm] = {};
-          storeHistory[nm][k] = (storeHistory[nm][k]||0) + total;
-          continue;
-        }
         monthlyHistory.push({year:Number(row[0]), month:Number(row[1]), total});
       }
     }
@@ -2830,7 +2821,7 @@ function parseWorkbook(wb, fileName){
     : null;
 
   return {
-    records, stores, stock: stockObj, stockSales, monthlyHistory, storeHistory, brandCards, areas, areaByStore: hasAreaData ? areaByStore : null, tshByArea,
+    records, stores, stock: stockObj, stockSales, monthlyHistory, brandCards, areas, areaByStore: hasAreaData ? areaByStore : null, tshByArea,
     targetsByMonth, monthKeysList, defaultMonthKey,
     racing: racingSheetName ? parseRacingSheet(XLSX.utils.sheet_to_json(wb.Sheets[racingSheetName], {header:1, defval:null, raw:true})) : null,
     targets: targetsByMonth[defaultMonthKey] || targetsByMonth['_default'] || emptyTargets(),
@@ -6112,7 +6103,7 @@ function computeDerived(){
   // Riwayat Bulanan = total seluruh area (Pak Aris). MoM/YoY dihitung saat 'Semua Area'; bila satu area dipilih, histori tidak bisa dipakai (belum per area).
   // Saat Area/Channel dipilih, Riwayat Bulanan (total seluruh cabang) tidak dipakai; MoM/YoY dihitung dari transaksi
   // Master Data yang sudah tersaring (allRecords = view Area/Channel). Bila bulan pembandingnya tidak ada transaksinya -> '-'.
-  const trend = (state.selectedArea || chainFilterOn() || storeSetOn() || state.selectedStore) ? computeMonthlyTrend(scopedTrendRaw(raw), (state.selectedStore ? allRecords.filter(r=>r[1]===state.selectedStore) : allRecords), allRecords) : computeMonthlyTrend(raw, allRecords);
+  const trend = (state.selectedArea || chainFilterOn() || storeSetOn() || state.selectedStore) ? computeMonthlyTrend(Object.assign({}, raw, {monthlyHistory: []}), (state.selectedStore ? allRecords.filter(r=>r[1]===state.selectedStore) : allRecords), allRecords) : computeMonthlyTrend(raw, allRecords);
 
   /* ---- Growth vs bulan lalu per Kategori & per Brand (Device) ----
      Mode Bulanan (EST): EST bulan ini dibandingkan dengan TOTAL penuh bulan lalu (sama dengan MoM di KPI).
@@ -6181,17 +6172,6 @@ function computeDerived(){
    Histori bulan-bulan lalu diambil dari sheet "Riwayat Bulanan".
    Bulan berjalan (bulan terakhir yang ada transaksinya di Master Data) dihitung live
    dari seluruh transaksi bulan itu, lalu digabung dengan histori untuk perbandingan. */
-// Histori bulanan untuk toko yang sedang tampil (filter TSH/Area, Channel, Toko).
-function scopedTrendRaw(raw){
-  if (!raw) return raw;
-  const names = state.selectedStore ? [state.selectedStore] : (raw.stores||[]).map(function(s){ return s.site_desc; });
-  const sh = raw.storeHistory || {}, covered = {}, sum = {};
-  ((state.rawFull||raw).records||[]).forEach(function(r){ covered[Number(r[0].slice(0,4))+'-'+Number(r[0].slice(5,7))] = 1; });
-  Object.keys(sh).forEach(function(n){ Object.keys(sh[n]).forEach(function(k){ covered[k] = 1; }); });
-  Array.from(new Set(names)).forEach(function(n){ const h = sh[n] || {}; Object.keys(h).forEach(function(k){ sum[k] = (sum[k]||0) + h[k]; }); });
-  const list = Object.keys(sum).map(function(k){ const p = k.split('-'); return {year:Number(p[0]), month:Number(p[1]), total:sum[k]}; });
-  return Object.assign({}, raw, {monthlyHistory: list, coveredMonths: covered});
-}
 function computeMonthlyTrend(raw, allRecords, daysRecs){
   if (!raw || allRecords.length===0) return null;
   const history = raw.monthlyHistory || [];
@@ -6234,7 +6214,7 @@ function computeMonthlyTrend(raw, allRecords, daysRecs){
   let ytdCur=0, ytdPrior=0, ytdPriorHasAll=true;
   for (let m=1; m<=curMonth; m++){
     const cv = totalOf(curYear, m); if (cv!==undefined) ytdCur += cv;
-    const pv = totalOf(curYear-1, m); if (pv!==undefined) ytdPrior += pv; else if (!(raw.coveredMonths && raw.coveredMonths[(curYear-1)+'-'+m])) ytdPriorHasAll=false;
+    const pv = totalOf(curYear-1, m); if (pv!==undefined) ytdPrior += pv; else ytdPriorHasAll=false;
   }
   const ytd = (ytdPriorHasAll && ytdPrior>0)? ((ytdCur-ytdPrior)/ytdPrior)*100 : null;
 
@@ -6401,10 +6381,10 @@ function renderKPI(d){
     +'</div>'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 6px 10px;">'
       +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">MoM</div><div style="margin-top:2px;">'+trendPctSpan(d.trend? d.trend.mom : null)+'</div></div>'
-      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YoY</div><div style="margin-top:2px;">'+trendPctSpan(d.trend? d.trend.yoy : null)+'</div></div>'
-      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YTD</div><div style="margin-top:2px;">'+trendPctSpan(d.trend? d.trend.ytd : null)+'</div></div>'
+      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YoY</div><div style="margin-top:2px;">'+trendPctSpan((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore) ? null : (d.trend? d.trend.yoy : null))+'</div></div>'
+      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YTD</div><div style="margin-top:2px;">'+trendPctSpan((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore) ? null : (d.trend? d.trend.ytd : null))+'</div></div>'
     +'</div>'
-    +((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore) && (!d.trend || d.trend.mom===null || d.trend.yoy===null || d.trend.ytd===null) ? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">Tanda "-" berarti data pembanding untuk pilihan ini belum ada (transaksi Master Data atau Riwayat Bulanan per toko).</div>' : '')
+    +((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore)? ((!d.trend || d.trend.mom===null)? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM untuk '+(state.selectedArea?'area':(chainFilterOn()?'channel':'toko'))+' terpilih dihitung dari transaksi Master Data (tampil "-" bila bulan lalu tidak ada). YoY hanya tersedia untuk tampilan seluruh area (dari Riwayat Bulanan).</div>' : '') : (state.selectedStore? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM/YoY tetap performa keseluruhan cabang (Riwayat Bulanan belum per toko)</div>' : ''))
     +'<div class="kpi-target">Target <span style="display:inline-block;margin-left:4px;">'+editableNum(d.targetFull, canEditTargets(), 'overall', 'overall')+'</span>'+periodNote+'</div>'
     +'<div class="kpi-rows">'
       +'<div class="kv-row"><span class="k">MTD</span><span class="v">'+fmt(d.mtd)+'</span></div>'
@@ -10448,7 +10428,7 @@ function renderBrandVasPopup(d){
   const view = state.brandVasView==='store' ? 'store' : 'brand';
   const lblOf = {}; (d.brandCards||[]).forEach(function(b){ lblOf[normalizeBrandKey(b.key)||b.key] = b.label; });
   const brandLbl = function(k){ return lblOf[k] || k; };
-  const brandItems = function(outObj){ return Object.keys(outObj).sort(function(a,b){ return outObj[b].devQty-outObj[a].devQty; }).map(function(k){ return {label:brandLbl(k), key:k, o:outObj[k]}; }); };
+  const brandItems = function(outObj){ return Object.keys(outObj).filter(function(k){ return !isHiddenSlideBrand(k); }).sort(function(a,b){ return outObj[b].devQty-outObj[a].devQty; }).map(function(k){ return {label:brandLbl(k), key:k, o:outObj[k]}; }); };
   const chip = function(txt, color){ return '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:'+(color||'var(--green)')+';">'+txt+'</span>'; };
   const sel = state.selectedStore || '';
   const storeOpts = '<option value=""'+(sel===''?' selected':'')+'>Semua Toko</option>'+(d.allStores||[]).slice().sort(function(a,b){ return a.site_desc.localeCompare(b.site_desc); }).map(function(s_){ return '<option value="'+escapeHtml(s_.site_desc)+'"'+(sel===s_.site_desc?' selected':'')+'>'+escapeHtml(s_.site_desc)+'</option>'; }).join('');
@@ -10515,7 +10495,11 @@ function catYearCells(d, cat){
   return td(trendPctSpan(c.yoy)) + td(trendPctSpan(c.gytd));
 }
 
+/* Brand yang disembunyikan dari slide PENCAPAIAN BY BRAND (slide lain tidak terpengaruh). */
+function isHiddenSlideBrand(k){ return /LAMINA/i.test(String(k||'')); }
+
 function renderBrandRow(d){
+  d = Object.assign({}, d, {brandCards: (d.brandCards||[]).filter(b=>!isHiddenSlideBrand(b.key))});
   const hasItemNameColumn = !!(state.raw && state.raw.hasItemNameColumn);
   let cards = '';
   d.brandCards.forEach(b=>{
@@ -10682,12 +10666,13 @@ function renderStoreSection(d){
     const remDays = Math.max(0, daysInMonth(lastDate) - Number(lastDate.slice(8,10)));
     const weeks = d.byWeek || [];
     const agg = {}; // per toko: ly, pm, d1, d2, wk[]
-    const A = n => agg[n] || (agg[n] = {lyM:{}, pm:0, ytd:0, cur:0, d1:0, d2:0, wk:weeks.map(()=>0)});
+    const A = n => agg[n] || (agg[n] = {ly:0, pm:0, ytd:0, cur:0, lyYtd:0, d1:0, d2:0, wk:weeks.map(()=>0)});
     recs.forEach(r=>{
       const mkey = r[0].slice(0,7), a = A(r[1]);
       if (r[0]>=vY+'-01-01' && r[0]<=viewDate){ a.ytd += r[5]; if (mkey===curKey) a.cur += r[5]; }
-      if (r[0]>=(vY-1)+'-01-01' && mkey<=lyKey){ const m = Number(mkey.slice(5,7)); a.lyM[m] = (a.lyM[m]||0) + r[5]; }
-      if (mkey===prevKey) a.pm += r[5];
+      if (r[0]>=(vY-1)+'-01-01' && mkey<=lyKey) a.lyYtd += r[5];
+      if (mkey===lyKey) a.ly += r[5];
+      else if (mkey===prevKey) a.pm += r[5];
       if (lastDates.length){
         if (lastDates.length>1 && r[0]===lastDates[0]) a.d1 += r[5];
         if (r[0]===lastDates[lastDates.length-1]) a.d2 += r[5];
@@ -10700,14 +10685,9 @@ function renderStoreSection(d){
     const rofoRows = computeRofoRows(d, d.filteredStores).map(r=>{
       const target = Math.round(r.target), mtdVal = Math.round(r.mtdVal), estVal = Math.round(r.estVal);
       const a = A(r.name);
-      // bulan tahun lalu: Riwayat per toko bila diisi, selain itu dari transaksi
-      const h = (state.raw.storeHistory||{})[r.name] || {};
-      const lyOf = m => h[(vY-1)+'-'+m] || a.lyM[m] || 0;
-      let lySum = 0; for (let m=1; m<=vM; m++) lySum += lyOf(m);
-      if (prevKey.slice(0,4)===String(vY-1) && !a.pm) a.pm = h[(vY-1)+'-12'] || 0;
-      const ly = Math.round(lyOf(vM)), pm = Math.round(a.pm);
+      const ly = Math.round(a.ly), pm = Math.round(a.pm);
       const gapT = target - mtdVal; // Gap Target = Target - MTD (positif = masih kurang)
-      const ytd = Math.round(a.ytd), estRest = ytd - Math.round(a.cur) + estVal, lyYtd = Math.round(lySum);
+      const ytd = Math.round(a.ytd), estRest = ytd - Math.round(a.cur) + estVal, lyYtd = Math.round(a.lyYtd);
       return Object.assign({}, r, {ytd:ytd, ytdEst:estRest, lyYtd:lyYtd, gytd: lyYtd>0 ? (estRest/lyYtd-1)*100 : null, target:target, mtdVal:mtdVal, estVal:estVal, ly:ly, pm:pm,
         d1:Math.round(a.d1), d2:Math.round(a.d2), wk:a.wk.map(Math.round),
         pctMtd: target>0 ? mtdVal/target*100 : null, pctEst: target>0 ? estVal/target*100 : null,
