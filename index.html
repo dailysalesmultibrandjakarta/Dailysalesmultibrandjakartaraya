@@ -2662,12 +2662,12 @@ function parseWorkbook(wb, fileName){
     yearsByMonth[m][y] = (yearsByMonth[m][y]||0)+1;
   });
   const fallbackYear = Number(records[records.length-1][0].slice(0,4)) || new Date().getFullYear();
+  // Sheet Target tanpa tahun = untuk tahun TERBARU yang punya transaksi di bulan itu
+  // (mis. "Target Januari" -> Januari 2027, bukan Januari 2026 yang datanya lebih banyak).
   function yearForMonth(m){
     const byYear = yearsByMonth[m];
     if (!byYear) return fallbackYear;
-    let best=null, bestCount=-1;
-    Object.keys(byYear).forEach(y=>{ if (byYear[y]>bestCount){ best=Number(y); bestCount=byYear[y]; } });
-    return best || fallbackYear;
+    return Math.max.apply(null, Object.keys(byYear).map(Number)) || fallbackYear;
   }
 
   const targetsByMonthResult = {}; // 'YYYY-MM' -> {targets, leaderByStore, groupTotals}
