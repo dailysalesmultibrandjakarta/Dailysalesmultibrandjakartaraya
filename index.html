@@ -5064,14 +5064,28 @@ function weeklyChartSVG(byWeek){
   const total=byWeek.reduce((a,w)=>a+w.omzet,0);
   const best=byWeek.reduce((a,w)=>w.omzet>a.omzet?w:a,byWeek[0]);
   const selMon = state.weekSel ? state.weekSel.mon : null;
-  let rows='';
+  let rows='', prevEst=null;
+  const lastData = (state.raw && state.raw.date_max) || '';
+  function weekNote(w){
+    const end = lastData && lastData<w.to ? lastData : w.to;
+    const days = Math.max(1, calendarDaysInclusive(w.from, end));
+    const est = days<7 ? w.omzet/days*7 : w.omzet;
+    const parts = [];
+    if (prevEst!==null && prevEst>0){
+      const diff = est-prevEst;
+      parts.push('<b style="color:'+(diff>=0?'var(--green)':'var(--red)')+';">'+(diff>=0?'▲ Naik ':'▼ Turun ')+fmt(Math.round(Math.abs(diff)))+' ('+pf(Math.abs(diff/prevEst*100))+'%)</b>');
+    }
+    if (days<7) parts.push((lastData>=w.mon && lastData<addDaysISO(w.mon,6) ? 'Berjalan ' : 'Parsial ')+days+' hari, estimasi '+fmt(Math.round(est)));
+    prevEst = est;
+    return parts.length ? '<div style="text-align:center;font-size:10.5px;color:var(--muted);">'+parts.join(' &middot; ')+'</div>' : '';
+  }
   byWeek.forEach((w,i)=>{
     const isSel = selMon===w.mon;
     const color = isSel ? 'var(--blue)' : (i===byWeek.length-1? 'var(--green)' : 'var(--muted-2)');
     rows += '<div class="wk-row" style="cursor:pointer;" onclick="selectWeek(\''+w.mon+'\')" title="'+escapeHtml(w.week)+' ('+fmtDMY(w.from)+' - '+fmtDMY(w.to)+'): '+fmt(w.omzet)+' &middot; '+w.trx+' transaksi. Klik untuk memfilter dashboard ke minggu ini'+(isSel?' (klik lagi untuk kembali)':'')+'">'
       +'<span class="wk-lbl"'+(isSel?' style="font-weight:800;color:var(--text-strong);"':'')+'>'+escapeHtml(w.week)+'</span>'
       +'<span class="wk-track"><span class="wk-fill" style="width:'+Math.max((w.omzet/max)*100,1.5)+'%;background:'+color+';"></span></span>'
-      +'<span class="wk-val">'+fmtJuta(w.omzet)+'</span></div>';
+      +'<span class="wk-val">'+fmtJuta(w.omzet)+'</span></div>'+weekNote(w);
   });
   return '<div class="wk-wrap"><div class="wk-rows">'+rows+'</div>'
     +'<div class="wk-foot"><span>Total <b>'+fmtJuta(total)+'</b></span><span>Terbaik <b>'+escapeHtml(best.week)+'</b> &middot; '+fmtJuta(best.omzet)+'</span></div></div>';
@@ -6108,10 +6122,34 @@ function computeDerived(){
         if (brand[k]){ brand[k].qty+=r[4]; brand[k].omzet+=r[5]; }
       }
     });
-    growth = {cat, brand, hasData: any>0, proj, from:pFrom, to:pTo, label: monthKeyLabel(pFrom.slice(0,7))};
+    /* YoY & YTD per Brand (Device). YoY = bulan ini vs bulan yang sama tahun lalu; YTD = 1 Jan s/d tanggal dipilih. */
+    const yr = {};
+    brandCards.forEach(b=>yr[b.key]={mtd:0, ly:0, ytd:0, lyYtd:0});
+    const Y = Number(state.dateTo.slice(0,4)), LY = String(Y-1), curM = state.dateTo.slice(0,7), md = state.dateTo.slice(4,7);
+    const lyFrom = proj ? LY+md+'-01' : LY+state.dateFrom.slice(4);
+    const lyTo = proj ? lastDayOfMonth(LY+md+'-01') : LY+state.dateTo.slice(4);
+    allRecords.forEach(r=>{
+      if (r[2]!=='Device' || (state.selectedStore && r[1]!==state.selectedStore)) return;
+      const o = yr[normalizeBrandKey(r[3])]; if (!o) return;
+      if (r[0]>=Y+'-01-01' && r[0]<=state.dateTo){ o.ytd+=r[5]; if (r[0].slice(0,7)===curM && (proj || r[0]>=state.dateFrom)) o.mtd+=r[5]; }
+      if (r[0]>=lyFrom && r[0]<=lyTo) o.ly+=r[5];
+      if (r[0]>=LY+'-01-01' && r[0]<=lyTo) o.lyYtd+=r[5];
+    });
+    const yrCat = {};
+    categories.forEach(c=>yrCat[c]={mtd:0, ly:0, ytd:0, lyYtd:0});
+    allRecords.forEach(r=>{
+      if (state.selectedStore && r[1]!==state.selectedStore) return;
+      const o = yrCat[r[2]]; if (!o) return;
+      if (r[0]>=Y+'-01-01' && r[0]<=state.dateTo){ o.ytd+=r[5]; if (r[0].slice(0,7)===curM && (proj || r[0]>=state.dateFrom)) o.mtd+=r[5]; }
+      if (r[0]>=lyFrom && r[0]<=lyTo) o.ly+=r[5];
+      if (r[0]>=LY+'-01-01' && r[0]<=lyTo) o.lyYtd+=r[5];
+    });
+    growth = {cat, brand, yr, yrCat, hasData: any>0, proj, from:pFrom, to:pTo, label: monthKeyLabel(pFrom.slice(0,7))};
   })();
 
-  return { growth, categories, stores, allStores, leaders, filtered, distinctDays, dim, periodCalDays, totals, byCategory, byGroup, byBrand, byBrandType, brandCards,
+  const ytdVal = allRecords.reduce(function(a,r){ return (state.dateTo && r[0]>=state.dateTo.slice(0,4)+'-01-01' && r[0]<=state.dateTo && (!state.selectedStore || r[1]===state.selectedStore)) ? a+r[5] : a; }, 0);
+
+  return { ytdVal, growth, categories, stores, allStores, leaders, filtered, distinctDays, dim, periodCalDays, totals, byCategory, byGroup, byBrand, byBrandType, brandCards,
     byStore, byLeader, byDay, byWeek, mtd, est, avgDay, asp, target, targetFull, achv, mtdPct, deviasi, filteredStores, trend,
     topSales, topStores, salesStoreOptions, salesAchvRows, salesAchvTotals, salesAchvByStore, catAchvByStore, catAchvEroRows, catAchvEroByStore, catAchvTotal, catRecs };
 }
@@ -6330,11 +6368,13 @@ function renderKPI(d){
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 6px 10px;">'
       +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">MoM</div><div style="margin-top:2px;">'+trendPctSpan(d.trend? d.trend.mom : null)+'</div></div>'
       +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YoY</div><div style="margin-top:2px;">'+trendPctSpan((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore) ? null : (d.trend? d.trend.yoy : null))+'</div></div>'
+      +'<div style="text-align:center;"><div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--green);">YTD</div><div style="margin-top:2px;">'+trendPctSpan((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore) ? null : (d.trend? d.trend.ytd : null))+'</div></div>'
     +'</div>'
     +((state.selectedArea||chainFilterOn()||storeSetOn()||state.selectedStore)? ((!d.trend || d.trend.mom===null)? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM untuk '+(state.selectedArea?'area':(chainFilterOn()?'channel':'toko'))+' terpilih dihitung dari transaksi Master Data (tampil "-" bila bulan lalu tidak ada). YoY hanya tersedia untuk tampilan seluruh area (dari Riwayat Bulanan).</div>' : '') : (state.selectedStore? '<div style="font-size:9.5px;color:var(--muted-2);text-align:center;margin:-6px 6px 8px;">MoM/YoY tetap performa keseluruhan cabang (Riwayat Bulanan belum per toko)</div>' : ''))
     +'<div class="kpi-target">Target <span style="display:inline-block;margin-left:4px;">'+editableNum(d.targetFull, canEditTargets(), 'overall', 'overall')+'</span>'+periodNote+'</div>'
     +'<div class="kpi-rows">'
       +'<div class="kv-row"><span class="k">MTD</span><span class="v">'+fmt(d.mtd)+'</span></div>'
+      +'<div class="kv-row"><span class="k">YTD</span><span class="v">'+fmt(d.ytdVal)+'</span></div>'
       +'<div class="kv-row"><span class="k">'+periodCompareLabel()+'</span><span class="v">'+fmt(d.est)+'</span></div>'
       +'<div class="kv-row"><span class="k">Deviasi</span><span class="v" style="color:'+(d.deviasi>=0?'var(--green)':'var(--red)')+';">'+fmt(d.deviasi)+'</span></div>'
       +(function(){ const sisa = Math.max((isProjectionMode()?d.dim:d.periodCalDays)-d.distinctDays,0); if (!(d.target>0) || sisa<=0) return ''; const need = Math.max(d.target-d.mtd,0)/sisa; return '<div class="kv-row kv-need" title="(Target - MTD) / Sisa Hari"><span class="k">Butuh/Hari</span><span class="v">'+fmt(need)+'</span></div>'; })()
@@ -6372,7 +6412,7 @@ function renderCategoryCard(d){
       +'<td style="text-align:center;color:var(--text-strong);">'+fmt(d.byCategory[cat].omzet)+'</td>'
       +'<td style="text-align:center;color:var(--text-strong);">'+fmt(compareValue)+'</td>'
       +'<td style="text-align:center;color:var(--text-strong);">'+(d.distinctDays>0 ? fmt(d.byCategory[cat].omzet/d.distinctDays) : '-')+'</td>'
-      +'<td style="text-align:center;white-space:nowrap;">'+trendPctSpan(growthCalc(d, d.byCategory[cat], d.growth&&d.growth.cat[cat]).val)+'</td></tr>';
+      +'<td style="text-align:center;white-space:nowrap;">'+trendPctSpan(growthCalc(d, d.byCategory[cat], d.growth&&d.growth.cat[cat]).val)+'</td>'+catYearCells(d, cat)+'</tr>';
   });
 
   let groupHtml = '';
@@ -6389,7 +6429,7 @@ function renderCategoryCard(d){
     +'</div>';
   });
 
-  let theadHtml = '<tr><th>Kategori</th><th>Target</th><th>MTD</th><th>'+periodCompareLabel()+'</th><th title=\"Rata-rata penjualan per hari = MTD / jumlah hari berjalan\">Daily Sales</th><th title="Pertumbuhan / penurunan dibanding bulan lalu">Growth vs Bln Lalu</th></tr>';
+  let theadHtml = '<tr><th>Kategori</th><th>Target</th><th>MTD</th><th>'+periodCompareLabel()+'</th><th title=\"Rata-rata penjualan per hari = MTD / jumlah hari berjalan\">Daily Sales</th><th title="Pertumbuhan / penurunan dibanding bulan lalu">Growth vs Bln Lalu</th><th>YoY</th><th>YTD</th><th>Growth YTD</th></tr>';
   if (state.catMetric==='qty'){
     // Tampilan by Qty: porsi qty tiap kategori terhadap total qty (target hanya tersedia dalam Value).
     const totQty = d.categories.reduce(function(a,c){ return a+(d.byCategory[c].qty||0); },0);
@@ -6432,7 +6472,7 @@ function renderCategoryCard(d){
   const key = 'category';
   const collapsed = !!state.collapsed[key];
   const body = '<div class="cat-grid">'+cards+'</div>'
-    +'<table class="cat-main-tbl"><thead>'+theadHtml+'</thead><tbody>'+rows+'</tbody></table>'
+    +'<div style="overflow-x:auto;"><table class="cat-main-tbl"><thead>'+theadHtml+'</thead><tbody>'+rows+'</tbody></table></div>'
     +growthCaption(d)
     +'<div class="group-row">'+groupHtml+'</div>'
     +renderCategoryDetail(d)+renderCategoryPivot(d)+renderCategoryTop(d)+renderCategoryOperator(d);
@@ -10416,6 +10456,23 @@ function renderBrandVasPopup(d){
     +titleBar()+ctl+info+main+note+'</div></div>';
 }
 
+function yearCalc(d, o){
+  if (!o) return {yoy:null, ytd:null, gytd:null};
+  const f = (isProjectionMode() && d.distinctDays>0) ? d.dim/d.distinctDays : 1;
+  return {yoy: o.ly>0 ? (o.mtd*f/o.ly-1)*100 : null, ytd: o.ytd,
+    gytd: o.lyYtd>0 ? ((o.ytd-o.mtd+o.mtd*f)/o.lyYtd-1)*100 : null};
+}
+function brandYearRows(d, key){
+  const c = yearCalc(d, d.growth && d.growth.yr && d.growth.yr[key]);
+  function row(k, v){ return '<div class="mini-row"><span class="k">'+k+'</span><span class="v">'+v+'</span></div>'; }
+  return row('YoY', trendPctSpan(c.yoy)) + row('YTD', c.ytd===null ? '-' : fmt(c.ytd)) + row('Growth YTD', trendPctSpan(c.gytd));
+}
+function catYearCells(d, cat){
+  const c = yearCalc(d, d.growth && d.growth.yrCat && d.growth.yrCat[cat]);
+  const td = v => '<td style="text-align:center;white-space:nowrap;color:var(--text-strong);">'+v+'</td>';
+  return td(trendPctSpan(c.yoy)) + td(c.ytd===null ? '-' : fmt(c.ytd)) + td(trendPctSpan(c.gytd));
+}
+
 function renderBrandRow(d){
   const hasItemNameColumn = !!(state.raw && state.raw.hasItemNameColumn);
   let cards = '';
@@ -10436,6 +10493,7 @@ function renderBrandRow(d){
         +'<div class="mini-row" title="Penjualan (Value) brand ini di bulan lalu"><span class="k">Bln Lalu</span><span class="v">'+((d.growth&&d.growth.hasData&&d.growth.brand[b.key]&&(d.growth.brand[b.key].omzet||d.growth.brand[b.key].qty))?fmt(d.growth.brand[b.key].omzet):'-')+'</span></div>'
         +'<div class="mini-row" title="Qty brand ini di bulan lalu"><span class="k">Qty Bln Lalu</span><span class="v">'+((d.growth&&d.growth.hasData&&d.growth.brand[b.key]&&(d.growth.brand[b.key].omzet||d.growth.brand[b.key].qty))?fmt(d.growth.brand[b.key].qty):'-')+'</span></div>'
         +'<div class="mini-row" title="Pertumbuhan / penurunan Value dibanding bulan lalu"><span class="k">vs Bln Lalu</span><span class="v">'+trendPctSpan(growthCalc(d, row, d.growth&&d.growth.brand[b.key]).val)+'</span></div>'
+        +brandYearRows(d, b.key)
       +'</div>'
       +'<div class="brand-store-btn" onclick="event.stopPropagation();toggleBrandStore(\''+b.key+'\')" title="Lihat pencapaian by Store brand ini">📊 Pencapaian by Store</div>'
     +'</div>';
@@ -10582,9 +10640,11 @@ function renderStoreSection(d){
     const remDays = Math.max(0, daysInMonth(lastDate) - Number(lastDate.slice(8,10)));
     const weeks = d.byWeek || [];
     const agg = {}; // per toko: ly, pm, d1, d2, wk[]
-    const A = n => agg[n] || (agg[n] = {ly:0, pm:0, d1:0, d2:0, wk:weeks.map(()=>0)});
+    const A = n => agg[n] || (agg[n] = {ly:0, pm:0, ytd:0, cur:0, lyYtd:0, d1:0, d2:0, wk:weeks.map(()=>0)});
     recs.forEach(r=>{
       const mkey = r[0].slice(0,7), a = A(r[1]);
+      if (r[0]>=vY+'-01-01' && r[0]<=viewDate){ a.ytd += r[5]; if (mkey===curKey) a.cur += r[5]; }
+      if (r[0]>=(vY-1)+'-01-01' && mkey<=lyKey) a.lyYtd += r[5];
       if (mkey===lyKey) a.ly += r[5];
       else if (mkey===prevKey) a.pm += r[5];
       if (lastDates.length){
@@ -10601,7 +10661,8 @@ function renderStoreSection(d){
       const a = A(r.name);
       const ly = Math.round(a.ly), pm = Math.round(a.pm);
       const gapT = target - mtdVal; // Gap Target = Target - MTD (positif = masih kurang)
-      return Object.assign({}, r, {target:target, mtdVal:mtdVal, estVal:estVal, ly:ly, pm:pm,
+      const ytd = Math.round(a.ytd), estRest = ytd - Math.round(a.cur) + estVal, lyYtd = Math.round(a.lyYtd);
+      return Object.assign({}, r, {ytd:ytd, ytdEst:estRest, lyYtd:lyYtd, gytd: lyYtd>0 ? (estRest/lyYtd-1)*100 : null, target:target, mtdVal:mtdVal, estVal:estVal, ly:ly, pm:pm,
         d1:Math.round(a.d1), d2:Math.round(a.d2), wk:a.wk.map(Math.round),
         pctMtd: target>0 ? mtdVal/target*100 : null, pctEst: target>0 ? estVal/target*100 : null,
         mom: pm>0 ? (estVal/pm-1)*100 : null, yoy: ly>0 ? (estVal/ly-1)*100 : null,
@@ -10655,9 +10716,10 @@ function renderStoreSection(d){
         +pctTd(r.pctEst, scEst, r.hasTarget)
         +'<td>'+(r.hasTarget?gapFmt(r.gapT):'')+'</td>'
         +'<td>'+(r.hasTarget && r.daily!==null?gapFmt(r.daily):'')+'</td>'
+        +'<td>'+trendPctSpan(r.yoy)+'</td><td>'+fmt(r.ytd)+'</td><td>'+trendPctSpan(r.gytd)+'</td>'
       +'</tr>';
       // Toko yang sedang dipilih: tampilkan rincian pencapaian SEMUA KATEGORI tepat di bawah barisnya.
-      if (isSel) rows += '<tr class="store-cat-detail-row"><td colspan="11">'+renderStoreCategoryDetail(d, r.name)+'</td></tr>';
+      if (isSel) rows += '<tr class="store-cat-detail-row"><td colspan="14">'+renderStoreCategoryDetail(d, r.name)+'</td></tr>';
       return rows;
     };
     const spGrp = (state.storePerfSort && state.storePerfSort.col) ? null : racingGroupByArea(rofoRows, r=>r.name);
@@ -10668,7 +10730,7 @@ function renderStoreSection(d){
         const gT = sm(r=>r.target), gM = sm(r=>r.mtdVal), gE = sm(r=>r.estVal), gG = gT-gM;
         rows += '<tr class="area-hdr"><td></td><td class="cat-nm" style="text-align:left;">'+racingAreaLabel(g)+'</td>'
           +'<td>'+(gT>0?fmt(gT):'-')+'</td><td>'+fmt(sm(r=>r.mtdQty))+'</td><td>'+fmt(gM)+'</td><td>'+fmt(sm(r=>r.estQty))+'</td><td>'+fmt(gE)+'</td>'
-          +(gT>0?'<td class="'+pcl(gM/gT*100)+'">'+fmtPct(gM/gT*100)+'</td><td class="'+pcl(gE/gT*100)+'">'+fmtPct(gE/gT*100)+'</td>':'<td>-</td><td>-</td>')+'<td>'+(gT>0?gapFmt(gG):'-')+'</td><td>'+(gT>0 && remDays>0?gapFmt(gG/remDays):'-')+'</td></tr>';
+          +(gT>0?'<td class="'+pcl(gM/gT*100)+'">'+fmtPct(gM/gT*100)+'</td><td class="'+pcl(gE/gT*100)+'">'+fmtPct(gE/gT*100)+'</td>':'<td>-</td><td>-</td>')+'<td>'+(gT>0?gapFmt(gG):'-')+'</td><td>'+(gT>0 && remDays>0?gapFmt(gG/remDays):'-')+'</td><td></td><td>'+fmt(sm(r=>r.ytd))+'</td><td></td></tr>';
         list.forEach(r=>{ rows += spRow(r); });
       });
     } else rofoRows.forEach(r=>{ rows += spRow(r); });
@@ -10687,11 +10749,12 @@ function renderStoreSection(d){
       +'<td'+FT+'>'+fmt(tEstQty)+'</td><td'+FT+'>'+fmt(tEst)+'</td>'
       +pctCell(tPctMtd)+pctCell(tPctEst)
       +'<td'+FT+'>'+(tTarget>0?gapFmt(tGap):'')+'</td>'
-      +'<td'+FT+'>'+(tTarget>0 && remDays>0?gapFmt(tGap/remDays):'')+'</td></tr></tfoot>';
+      +'<td'+FT+'>'+(tTarget>0 && remDays>0?gapFmt(tGap/remDays):'')+'</td>'
+      +'<td>'+trendPctSpan(tYoy)+'</td><td'+FT+'>'+fmt(sum(r=>r.ytd))+'</td><td>'+trendPctSpan(sum(r=>r.lyYtd)>0 ? (sum(r=>r.ytdEst)/sum(r=>r.lyYtd)-1)*100 : null)+'</td></tr></tfoot>';
     const head = '<thead><tr>'
       +'<th rowspan="2">SAP CODE</th><th rowspan="2" class="cat-nm">STORE NAME</th><th rowspan="2" style="'+HB+'">TARGET</th>'
       +'<th colspan="2" style="'+HB+'">MTD</th><th colspan="2" style="'+HB+'">EST</th>'
-      +spTh('% MTD ROFO','pctMtd')+spTh('% EST ROFO','pctEst')+spTh('GAP TARGET','gapT')+spTh('DAILY SALES','daily')+'</tr>'
+      +spTh('% MTD ROFO','pctMtd')+spTh('% EST ROFO','pctEst')+spTh('GAP TARGET','gapT')+spTh('DAILY SALES','daily')+'<th rowspan="2" style="'+HB+'">YoY</th><th rowspan="2" style="'+HB+'">YTD</th><th rowspan="2" style="'+HB+'">GROWTH YTD</th></tr>'
       +'<tr><th style="'+HB+'">QTY</th><th style="'+HB+'">VALUE</th><th style="'+HB+'">QTY</th><th style="'+HB+'">VALUE</th></tr></thead>';
     table = '<div class="achv-table-wrap store-perf"><table class="store-perf-tbl" style="font-size:11px;">'
       +head+'<tbody>'+rows+'</tbody>'+foot
