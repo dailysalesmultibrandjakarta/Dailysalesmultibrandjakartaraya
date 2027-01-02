@@ -7759,6 +7759,73 @@ function biStoreMatch(a, map){
   });
   return {days:days, used:used, unused:unused, pakai:pakai, tidak:tidak, hp:hpT, pk:pkT, rt:rt};
 }
+/* Pakai / tidak pakai per ERO + daftar invoice. Dicek per hari & per jenis paket: paket yang diinput ERO itu sendiri
+   dipakai dulu untuk HP-nya, sisa paket toko di hari itu baru dipasangkan ke HP ERO lain. */
+function biEroMatch(M, map){
+  const out = {}, inv = [];
+  const nm = function(n){ return n || '(tanpa nama)'; };
+  const get = function(n){ return out[n] || (out[n] = {name:n, hp:0, pakai:0, pk:[0,0,0]}); };
+  // pecah jadi unit; baris retur (qty minus) membatalkan unit yang sama (diutamakan milik ERO yang sama)
+  const units = function(list, same){
+    const U = [];
+    list.forEach(function(x){ for (let i=0;i<x.q;i++) U.push(x); });
+    list.forEach(function(x){
+      for (let i=0;i<-x.q;i++){
+        let j = U.findIndex(function(u){ return same(u,x) && u.s===x.s; });
+        if (j<0) j = U.findIndex(function(u){ return same(u,x); });
+        if (j>=0) U.splice(j,1);
+      }
+    });
+    return U;
+  };
+  M.days.forEach(function(o){
+    const H = units(o.hi, function(a,b){ return a.art===b.art; }).filter(function(x){ return map[x.art]; });
+    const P = units(o.pi, function(a,b){ return a.pi===b.pi; });
+    o.pi.forEach(function(x){ get(nm(x.s)).pk[x.pi] += x.q; });
+    for (let p=0;p<3;p++){
+      const hp = H.filter(function(x){ return map[x.art][4]===p; }).map(function(x){ return {x:x, pk:null}; })
+        .sort(function(a,b){ return map[b.x.art][2]-map[a.x.art][2]; });
+      const pool = M.rt[p] ? P.filter(function(x){ return x.pi===p; }) : [];
+      const take = function(h, own){ const j = pool.findIndex(function(u){ return !own || u.s===h.x.s; }); if (j>=0) h.pk = pool.splice(j,1)[0]; };
+      hp.forEach(function(h){ take(h, true); });
+      hp.forEach(function(h){ if (!h.pk) take(h, false); });
+      hp.forEach(function(h){
+        const e = get(nm(h.x.s)); e.hp++; if (h.pk) e.pakai++;
+        inv.push({date:o.date, ero:e.name, inv:h.x.inv, tipe:map[h.x.art][5], pk:h.pk, pakai:!!h.pk});
+      });
+    }
+  });
+  const ero = Object.keys(out).map(function(k){ return out[k]; })
+    .filter(function(e){ return e.hp || e.pk[0] || e.pk[1] || e.pk[2]; })
+    .sort(function(a,b){ return (b.hp-a.hp) || (b.pakai-a.pakai) || a.name.localeCompare(b.name,'id'); });
+  inv.sort(function(a,b){ return a.ero.localeCompare(b.ero,'id') || a.date.localeCompare(b.date) || String(a.inv).localeCompare(String(b.inv)); });
+  return {ero:ero, inv:inv};
+}
+function renderBiEroTable(M, map, storeName){
+  const R = biEroMatch(M, map), L = R.ero;
+  const title = function(t){ return '<div style="font-weight:800;margin:8px 10px 4px;">'+t+' &ndash; '+escapeHtml(storeName)+'</div>'; };
+  if (!L.length) return title('&#128100; Bebas Internet per ERO')+'<div class="cat-hint" style="margin:0 10px 8px;">Belum ada penjualan HP program / paket XL BI di toko ini pada periode &amp; range terpilih.</div>';
+  const row = function(e, first){
+    return first+'<td>'+fmt(e.hp)+'</td><td style="color:var(--green);font-weight:800;">'+fmt(e.pakai)+'</td><td style="color:var(--red);font-weight:800;">'+fmt(e.hp-e.pakai)+'</td><td style="font-weight:800;">'+(e.hp>0?fmtPct(e.pakai/e.hp*100):'-')+'</td><td>'+fmt(e.pk[0]+e.pk[1]+e.pk[2])+' <span style="color:var(--muted);font-size:.85em;">('+e.pk.join('/')+')</span></td></tr>';
+  };
+  const T = L.reduce(function(a,e){ a.hp+=e.hp; a.pakai+=e.pakai; for (let p=0;p<3;p++) a.pk[p]+=e.pk[p]; return a; }, {hp:0, pakai:0, pk:[0,0,0]});
+  const sumTbl = '<div class="pivot-wrap"><table class="pivot-tbl op-tbl"><thead><tr><th style="text-align:left;">NAMA ERO</th><th>HP TERJUAL</th><th>&#10004; PAKAI BI</th><th>&#10008; TIDAK PAKAI</th><th>% PAKAI</th><th>PAKET DIINPUT (3M/6M/12M)</th></tr></thead><tbody>'
+    + L.map(function(e){ return row(e, '<tr><td style="text-align:left;">'+escapeHtml(e.name)+'</td>'); }).join('')
+    + '</tbody><tfoot>'+row(T, '<tr class="pv-total"><td style="text-align:left;">Total Toko</td>')+'</tfoot></table></div>';
+  const f = state.biInvF;
+  const shown = R.inv.filter(function(i){ return f==='ada' ? i.pakai : f==='tidak' ? !i.pakai : true; });
+  const btn = function(k,label){ return '<button class="pv-btn'+(f===k?' on':'')+'" onclick="event.stopPropagation();biInvSet(\''+k+'\')">'+label+'</button>'; };
+  const noInv = '(tanpa no. invoice)';
+  const invTbl = title('&#129534; Invoice')
+    +'<div class="pv-ctl" style="margin:0 10px 6px;">'+btn('all','Semua ('+fmt(R.inv.length)+')')+btn('ada','&#10004; Pakai ('+fmt(T.pakai)+')')+btn('tidak','&#10008; Tidak pakai ('+fmt(T.hp-T.pakai)+')')+'</div>'
+    +(shown.length ? '<div class="pivot-wrap" style="max-height:420px;overflow:auto;"><table class="pivot-tbl op-tbl"><thead><tr><th style="text-align:left;">NAMA ERO</th><th>TANGGAL</th><th style="text-align:left;">INVOICE HP</th><th style="text-align:left;">TIPE HP</th><th>STATUS</th><th style="text-align:left;">INVOICE PAKET XL BI</th></tr></thead><tbody>'
+      + shown.map(function(i){ return '<tr><td style="text-align:left;">'+escapeHtml(i.ero)+'</td><td style="white-space:nowrap;">'+escapeHtml(biDayLabel(i.date))+'</td><td style="text-align:left;">'+escapeHtml(i.inv||noInv)+'</td><td style="text-align:left;">'+escapeHtml(i.tipe)+'</td>'
+        +'<td style="font-weight:800;white-space:nowrap;color:var(--'+(i.pakai?'green':'red')+');">'+(i.pakai?'&#10004; Pakai':'&#10008; Tidak pakai')+'</td>'
+        +'<td style="text-align:left;">'+(i.pk ? escapeHtml(i.pk.inv||noInv)+' &middot; '+BI_PKG[i.pk.pi] : '-')+'</td></tr>'; }).join('')
+      +'</tbody></table></div>' : '<div class="cat-hint" style="margin:0 10px;">Tidak ada invoice untuk filter ini.</div>');
+  return title('&#128100; Bebas Internet per ERO')+sumTbl+invTbl
+    +'<div class="cat-hint x-note" style="margin:4px 10px 8px;">Invoice HP dan paket diinput terpisah, jadi pasangannya perkiraan: dicocokkan per hari dan per jenis paket, paket milik ERO sendiri dulu.</div>';
+}
 function biDayLabel(iso){ const d = new Date(iso+'T00:00:00'); return isNaN(d) ? String(iso) : d.toLocaleDateString('id-ID',{weekday:'short', day:'numeric', month:'short'}); }
 function biPickStore(code){ state.biStore = (state.biStore===code) ? null : code; render(); }
 function biListOpen(){ state.biView = 'list'; render(); }
@@ -7819,14 +7886,14 @@ function renderCatOpBI(d){
   fr.forEach(function(r){
     const st = byCode[r[1]]; if (!st) return;
     const a = agg[st.site_code], art = r[13];
-    if (r[2]==='Operator'){ const pi = BI_PKG_MAT[art]; if (pi!==undefined){ a.pk[pi] += r[4]; const dk = a.day[r[0]] || (a.day[r[0]] = {hp:{}, pk:[0,0,0], hi:[], pi:[]}); dk.pk[pi] += r[4]; dk.pi.push({inv:String(r[11]||''), pi:pi, q:r[4]}); } return; }
+    if (r[2]==='Operator'){ const pi = BI_PKG_MAT[art]; if (pi!==undefined){ a.pk[pi] += r[4]; const dk = a.day[r[0]] || (a.day[r[0]] = {hp:{}, pk:[0,0,0], hi:[], pi:[]}); dk.pk[pi] += r[4]; dk.pi.push({inv:String(r[11]||''), pi:pi, q:r[4], s:String(r[6]==null?'':r[6]).trim()}); } return; }
     if (r[2]!=='Device') return;
     const x = map[art]; if (!x) return;
     const q = r[4], inR = biInRange(x[2]);
     a.tot += q;
     if (!inR) return;
     a.rg += q; a.sold[art] = (a.sold[art]||0) + q;
-    const dk = a.day[r[0]] || (a.day[r[0]] = {hp:{}, pk:[0,0,0], hi:[], pi:[]}); dk.hp[art] = (dk.hp[art]||0) + q; dk.hi.push({inv:String(r[11]||''), art:art, q:q});
+    const dk = a.day[r[0]] || (a.day[r[0]] = {hp:{}, pk:[0,0,0], hi:[], pi:[]}); dk.hp[art] = (dk.hp[art]||0) + q; dk.hi.push({inv:String(r[11]||''), art:art, q:q, s:String(r[6]==null?'':r[6]).trim()});
     const ar = racingAreaOf(r[1]) || 'SEMUA TOKO'; areaSet[ar] = 1;
     const m = models[x[1]] || (models[x[1]] = {brand:x[3], tipe:x[1], lo:x[2], hi:x[2], pk:x[4], tot:0, ar:{}});
     m.tot += q; m.ar[ar] = (m.ar[ar]||0) + q; if (x[2]<m.lo) m.lo = x[2]; if (x[2]>m.hi) m.hi = x[2];
@@ -7857,47 +7924,13 @@ function renderCatOpBI(d){
   const NC = 10;
   function sum(list){ const t = {rg:0, tot:0, stk:0, pk:[0,0,0], pakai:0, tidak:0}; list.forEach(function(a){ t.rg+=a.rg; t.tot+=a.tot; t.stk+=a.stk; t.pakai+=a.pakai; t.tidak+=a.tidak; for (let k=0;k<3;k++) t.pk[k]+=a.pk[k]; }); return t; }
   function detail(r){
-    const a = r.a, M = a.m, arts = {};
-    Object.keys(a.sold).forEach(function(k){ arts[k]=1; }); Object.keys(a.stock).forEach(function(k){ arts[k]=1; });
-    const L = Object.keys(arts).map(function(k){ return {art:k, x:map[k], sold:a.sold[k]||0, stock:a.stock[k]||0, used:M.used[k]||0, unused:M.unused[k]||0}; })
-      .sort(function(p,q){ return (q.stock-p.stock) || (q.sold-p.sold) || p.x[5].localeCompare(q.x[5]); });
-    const withStock = L.filter(function(i){ return i.stock>0; }).length;
-    const nf = function(n){ return Math.round(n||0).toLocaleString('en-US'); };
-    const head = '<div style="padding:6px 10px;font-size:12px;"><b>'+escapeHtml(r.name)+'</b> &middot; HP Bebas Internet SRP '+biRangeText()+' &middot; <b>'+withStock+'</b> SKU ada stok ('+fmt(a.stk)+' unit) &middot; terjual periode ini <b>'+fmt(a.rg)+'</b> unit'
-      +(M.days.length ? ' (<span style="color:var(--green);font-weight:800;">'+nf(M.pakai)+' pakai Bebas Internet</span> &middot; <span style="color:var(--red);font-weight:800;">'+nf(M.tidak)+' tidak pakai</span>)' : '')+'</div>';
-    if (!L.length) return head+'<div class="cat-hint">Tidak ada stok maupun penjualan HP program di range ini untuk toko ini.'+(hasStock?'':' (Sheet Stock belum dimuat)')+'</div>';
-    const th = 'background:var(--sub);';
-    const items = '<div class="pivot-wrap" style="max-height:340px;overflow:auto;"><table class="pivot-tbl op-tbl"><thead><tr><th style="'+th+'">BRAND</th><th style="'+th+'text-align:left;">BARANG</th><th style="'+th+'">SRP</th><th style="'+th+'">PAKET</th><th style="'+th+'">STOK</th><th style="'+th+'">TERJUAL</th><th style="'+th+'color:var(--green);">PAKAI BI</th><th style="'+th+'color:var(--red);">TIDAK PAKAI</th></tr></thead><tbody>'
-      + L.map(function(i){ return '<tr'+(i.stock<=0?' style="opacity:.7;"':'')+'><td>'+escapeHtml(i.x[3])+'</td><td style="text-align:left;">'+escapeHtml(i.x[5])+'</td><td>'+(i.x[2]?fmt(i.x[2]):'TBC')+'</td><td>'+BI_PKG[i.x[4]]+'</td><td style="font-weight:800;color:'+(i.stock>0?'var(--green)':'var(--muted)')+';">'+(hasStock?fmt(i.stock):'-')+'</td><td>'+(i.sold?fmt(i.sold):'<span style="color:var(--muted);">-</span>')+'</td><td style="color:var(--green);font-weight:800;">'+(i.used?fmt(i.used):'<span style="color:var(--muted);">-</span>')+'</td><td style="color:var(--red);font-weight:800;">'+(i.unused?fmt(i.unused):'<span style="color:var(--muted);">-</span>')+'</td></tr>'; }).join('')
-      +'</tbody></table></div>';
-    // perbandingan per hari: HP program terjual vs paket XL BI di hari yang sama
-    const all = M.days, real = all.filter(function(o){ return !o.noHp; }), nOk = real.filter(function(o){ return o.tidak<=0; }).length, nBad = real.length-nOk, nNo = all.length-real.length, f2 = state.biInvF;
-    const shown = all.filter(function(o){ return f2==='ada' ? (!o.noHp && o.tidak<=0) : f2==='tidak' ? (!o.noHp && o.tidak>0) : true; });
-    const invList = function(list, fn){ if (!list || !list.length) return '<span style="color:var(--muted);">-</span>'; return list.slice().sort(function(p,q){ return String(p.inv).localeCompare(String(q.inv)); }).map(fn).join('<br>'); };
-    const invHP = function(o){ return invList(o.hi, function(x){ const d = map[x.art]; return '<b>'+escapeHtml(x.inv||'(tanpa no. invoice)')+'</b> &middot; '+escapeHtml(d?d[5]:x.art)+(x.q!==1?' &times;'+x.q:''); }); };
-    const invXL = function(o){ return invList(o.pi, function(x){ return '<b>'+escapeHtml(x.inv||'(tanpa no. invoice)')+'</b> &middot; XL 5G+ Bebas Internet-'+BI_PKG[x.pi]+(x.q!==1?' &times;'+x.q:''); }); };
-    const btn = function(k,label){ return '<button class="pv-btn'+(f2===k?' on':'')+'" onclick="event.stopPropagation();biInvSet(\''+k+'\')">'+label+'</button>'; };
-    const rtLbl = [0,1,2].filter(function(p){ return M.rt[p]; }).map(function(p){ return BI_PKG[p]; }).join(' / ');
-    const ib = shown.map(function(o,i){
-      const st = o.noHp ? '<span style="color:var(--yellow);font-weight:800;">&#9888; Hanya paket XL BI, tidak ada HP program di range ini</span>' : o.tidak<=0 ? '<span style="color:var(--green);font-weight:800;">&#10004; Pakai semua</span>'
-        : (o.pakai>0 ? '<span style="color:var(--yellow);font-weight:800;">&#9888; Sebagian ('+o.pakai+' dari '+o.hp+' HP)</span>' : '<span style="color:var(--red);font-weight:800;">&#10008; Tidak pakai</span>')
-          +(o.sisaLain>0 ? ' <span style="color:var(--yellow);" title="Ada paket XL BI lain di hari yang sama yang tidak cocok dengan segmen/jenis HP ini (voucher tidak bisa di-redeem bila material tidak sesuai segmen SRP)">&#9888; cek segmen ('+o.sisaLain+' paket lain)</span>' : '');
-      const over = o.lebih>0 ? ' <span style="color:var(--yellow);font-size:.85em;" title="Paket lebih banyak dari HP program di hari itu">(+'+o.lebih+' lebih)</span>' : '';
-      return '<tr><td>'+(i+1)+'</td><td style="text-align:left;white-space:nowrap;">'+escapeHtml(biDayLabel(o.date))+'</td><td style="text-align:left;white-space:normal;">'+(o.noHp?'<span style="color:var(--muted);">-</span>':'')+o.items.map(function(x){ return escapeHtml(x.n)+(x.q!==1?' ×'+x.q:''); }).join('<br>')+'</td><td style="font-weight:800;">'+nf(o.hp)+'</td><td>'+(o.pkAll>0?'<b>'+nf(o.pkAll)+'</b>':'<span style="color:var(--muted);">0</span>')+' <span style="color:var(--muted);font-size:.85em;">('+Math.max(0,o.pk[0])+'/'+Math.max(0,o.pk[1])+'/'+Math.max(0,o.pk[2])+')</span>'+((!o.noHp && o.pkIn!==o.pkAll)?' <span style="color:var(--yellow);font-size:.85em;" title="Paket yang sesuai segmen HP di range terpilih">&middot; sesuai segmen: '+nf(o.pkIn)+'</span>':'')+over+'</td><td style="color:var(--green);font-weight:800;">'+(o.pakai?nf(o.pakai):'<span style="color:var(--muted);">-</span>')+'</td><td style="color:var(--red);font-weight:800;">'+(o.tidak?nf(o.tidak):'<span style="color:var(--muted);">-</span>')+'</td><td style="text-align:left;white-space:normal;font-size:.9em;">'+invHP(o)+'</td><td style="text-align:left;white-space:normal;font-size:.9em;">'+invXL(o)+'</td><td style="text-align:left;">'+st+'</td></tr>';
-    }).join('');
-    const inv = '<div class="cat-ero-box" style="margin:8px 0 0 0;padding:6px 0 2px 0;"><div style="font-weight:800;margin:4px 10px;">&#128197; Perbandingan per hari &ndash; HP Bebas Internet terjual vs Paket XL BI &ndash; '+escapeHtml(r.name)+'</div>'
-      +(all.length ? '<div class="cat-hint x-note" style="margin:0 10px 6px;"><b>'+nf(real.length)+'</b> hari ada penjualan HP program di range ini'+(nNo?' (+ <b>'+nf(nNo)+'</b> hari hanya ada paket XL BI tanpa HP program di range)':'')+' &middot; <span style="color:var(--green);font-weight:800;">'+nf(nOk)+' hari pakai semua</span> &middot; <span style="color:var(--red);font-weight:800;">'+nf(nBad)+' hari ada yang tidak pakai</span> &middot; HP <b>'+nf(M.hp)+'</b> unit vs paket <b>'+nf(M.pk)+'</b> ('+rtLbl+') &rarr; <b>'+pf(M.hp>0?M.pakai/M.hp*100:0)+'%</b> pakai</div>'
-        +'<div class="pv-ctl" style="margin:0 10px 6px;">'+btn('all','Semua hari ('+nf(all.length)+')')+btn('ada','Pakai semua ('+nf(nOk)+')')+btn('tidak','Ada yang tidak pakai ('+nf(nBad)+')')+'</div>'
-        +(shown.length ? '<div class="pivot-wrap" style="max-height:380px;overflow:auto;"><table class="pivot-tbl pv-hp"><thead><tr><th>#</th><th style="text-align:left;">Tanggal</th><th style="text-align:left;">HP Bebas Internet terjual (range)</th><th>HP<br>(unit)</th><th>Paket XL BI hari itu<br>(3M/6M/12M)</th><th>Pakai</th><th>Tidak<br>pakai</th><th style="text-align:left;">Invoice HP (device 5G)</th><th style="text-align:left;">Invoice Paket XL BI</th><th style="text-align:left;">Status</th></tr></thead><tbody>'+ib+'</tbody></table></div>' : '<div class="cat-hint">Tidak ada hari untuk filter ini.</div>')
-        : '<div class="cat-hint" style="margin:0 10px;">Tidak ada penjualan HP program di range ini pada rentang tanggal terpilih.</div>')
-      +'<div class="cat-hint x-note" style="margin:4px 10px 0;">Input paket XL (POS) dan HP (POS device) berbeda, jadi dicek <b>per hari</b>: HP program yang terjual hari itu dibandingkan dengan qty paket XL 5G+ Bebas Internet (material 2500020982 / 2500020731 / 2500020732) yang terjual di hari yang sama. Dicocokkan per jenis paket sesuai segmen SRP (3&ndash;5 jt = 3M, 5&ndash;9 jt = 6M, &ge;9 jt = 12M); hanya paket jenis '+rtLbl+' yang dibandingkan untuk range ini. Jika paket lebih sedikit dari jumlah HP, sisanya dihitung tidak pakai (dialokasikan ke HP ber-SRP tertinggi dulu). Kolom <b>Paket XL BI hari itu</b> menampilkan SEMUA paket XL BI yang terjual hari itu (angka dalam kurung = 3M/6M/12M); "sesuai segmen" = yang dibandingkan dengan HP di range ini. Nomor invoice HP dan paket XL ditampilkan terpisah untuk pengecekan manual.</div></div>';
-    return head+items+inv;
+    return renderBiEroTable(r.a.m, map, r.name);
   }
   let body = '';
   racingRowsWithAreas(rows, function(r){ return r.name; }).forEach(function(r){
     if (r.__hdr){ const t = sum(r.__hdr.idx.map(function(i){ return rows[i].a; })); body += '<tr class="area-hdr"><td class="cat-nm" style="text-align:left;">'+racingAreaLabel(r.__hdr)+'</td>'+cells(t,'font-weight:800;')+'</tr>'; return; }
     const on = state.biStore===r.code;
-    body += '<tr class="store-row-click'+(on?' store-row-active':'')+'" onclick="biPickStore(\''+String(r.code).replace(/'/g,"\\'")+'\')" title="Klik untuk lihat barang HP Bebas Internet di toko ini (range terpilih)"><td style="text-align:left;'+(on?'background:rgba(255,200,60,.28);font-weight:800;':'')+'">'+(on?'▾ ':'▸ ')+escapeHtml(r.name)+'</td>'+cells(r.a)+'</tr>';
+    body += '<tr class="store-row-click'+(on?' store-row-active':'')+'" onclick="biPickStore(\''+String(r.code).replace(/'/g,"\\'")+'\')" title="Klik untuk lihat rincian per ERO dan invoice"><td style="text-align:left;'+(on?'background:rgba(255,200,60,.28);font-weight:800;':'')+'">'+(on?'▾ ':'▸ ')+escapeHtml(r.name)+'</td>'+cells(r.a)+'</tr>';
     if (on) body += '<tr class="ero-expand-row"><td colspan="'+(NC)+'" style="padding:0 0 8px 0;text-align:left;white-space:normal;">'+detail(r)+'</td></tr>';
   });
   const gt = sum(rows.map(function(r){ return r.a; }));
@@ -7942,7 +7975,7 @@ function renderCatOpBI(d){
   const listTitleOpen = '<div class="cat-detail-title" style="margin-top:10px;"><span>📋 Tipe HP Bebas Internet terjual &ndash; SRP '+biRangeText()+' <span style="font-weight:400;color:var(--muted);">('+listF.length+' tipe'+(brSel.length?' dari '+list.length:'')+' &middot; per area)</span></span><span class="x cap-hide" style="border:1px solid var(--border);" onclick="biTypeToggle()" title="Sembunyikan tabel ini">&minus;</span></div>'+brBar;
   // Default tersembunyi: baris ringkas dengan ikon + (class cap-hide => tidak ikut tercapture). Tabel baru tampil & tercapture setelah dibuka.
   const listTitle = state.biTypeOpen ? listTitleOpen : '<div class="cat-detail-title cap-hide" style="margin-top:10px;"><span style="display:flex;align-items:center;gap:8px;"><span class="x" style="border:1px solid var(--border);cursor:pointer;" onclick="biTypeToggle()" title="Tampilkan tipe HP terjual per area">+</span><span style="font-weight:400;color:var(--muted);">Tipe HP Bebas Internet terjual &ndash; SRP '+biRangeText()+' ('+listF.length+' tipe &middot; per area)</span></span></div>';
-  const note = 'HP yang dihitung = HP di daftar program Bebas Internet (cocok lewat kode material). Range memakai SRP HP dari daftar; batas bawah termasuk, batas atas tidak (3&ndash;5 jt = 3.000.000 s/d 4.999.999). Segmen resmi program: 3&ndash;5 jt = paket 3M, 5&ndash;9 jt = 6M, &ge;9 jt = 12M. <b>Klik nama toko</b> untuk melihat barang HP program di toko itu: stok sekarang (sheet Stock) dan terjual pada periode terpilih. Total HP BI = semua HP program (semua range). Paket XL BI = qty material 2500020982 (3M), 2500020731 (6M), 2500020732 (12M); Attach % = Paket &divide; Total HP BI (indikasi saja). <b>Pakai / Tidak pakai</b> dicek <b>per hari</b> (input paket XL di POS dan HP di POS device berbeda, jadi tidak bisa per nomor invoice): HP program yang terjual di suatu hari dibandingkan dengan qty paket XL BI di hari yang sama, dicocokkan per jenis paket sesuai segmen SRP. Contoh: 4 HP 5G terjual dan paket XL BI hari itu 3 &rarr; 3 pakai, 1 tidak pakai.';
+  const note = 'HP yang dihitung = HP di daftar program Bebas Internet (cocok lewat kode material). Range memakai SRP HP dari daftar; batas bawah termasuk, batas atas tidak (3&ndash;5 jt = 3.000.000 s/d 4.999.999). Segmen resmi program: 3&ndash;5 jt = paket 3M, 5&ndash;9 jt = 6M, &ge;9 jt = 12M. <b>Klik nama toko</b> untuk melihat pakai / tidak pakai per ERO beserta invoicenya. Total HP BI = semua HP program (semua range). Paket XL BI = qty material 2500020982 (3M), 2500020731 (6M), 2500020732 (12M); Attach % = Paket &divide; Total HP BI (indikasi saja). <b>Pakai / Tidak pakai</b> dicek <b>per hari</b> (input paket XL di POS dan HP di POS device berbeda, jadi tidak bisa per nomor invoice): HP program yang terjual di suatu hari dibandingkan dengan qty paket XL BI di hari yang sama, dicocokkan per jenis paket sesuai segmen SRP. Contoh: 4 HP 5G terjual dan paket XL BI hari itu 3 &rarr; 3 pakai, 1 tidak pakai.';
   return '<div class="cat-overlay" onclick="if(event.target===this)closeCatOperator()">'
     +'<div class="cat-detail" style="max-width:min(1700px,98vw);">'
     +'<div class="cat-detail-title"><span>📱 HP Bebas Internet XL 5G+ per Area &amp; Range Harga <span style="font-weight:400;color:var(--muted);font-size:.8em;">(penjualan mulai 07 Des 2026)</span></span><span style="display:flex;gap:6px;align-items:center;"><span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span><span class="x" style="border:1px solid var(--border);" onclick="biBack()">⬅ Racing Operator</span><span class="x" onclick="closeCatOperator()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
