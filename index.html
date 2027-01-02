@@ -2091,8 +2091,19 @@ const INVOICE_ALIASES = ['pos_number','pos number','invoice_no','invoice no','in
 // Alias nama toko: beberapa nama di data/Target dianggap SATU toko yang sama.
 // Format: 'NAMA ALIAS (huruf besar)' : 'NAMA YANG DITAMPILKAN DI DASHBOARD'
 const STORE_ALIASES = {
-  'ERAFONE K MALL AT MENARA JAKARTA':'ERAFONE MENARA JAKARTA'
+  'ERAFONE K MALL AT MENARA JAKARTA':'ERAFONE MENARA JAKARTA',
+  'ERAFONE GAJAH MADA PLAZA':'ERAFONE LIPPO ICON GAJAH MADA'
 };
+// Toko yang sudah TUTUP: tidak dihitung dan tidak ditampilkan di semua slide. Nama -> kode SAP.
+const CLOSED_STORES = {
+  'HYPERMART DAAN MOGOT':'G190', 'LOTTEMART TAMAN SURYA':'G065', 'HYPERMART PURI INDAH':'G055',
+  'ERAFONE MB PALMERAH UTARA':'E697', 'ERAFONE TANJUNG DUREN':'E664', 'MEGASTORE GROGOL PETAMBURAN':'M132',
+  'GALERI ISAT KPPTI':'Q002', 'GALERI ISAT MANGGA DUA':'Q012', 'ERAFONE RUKO CEMPAKA PUTIH':'E420'
+};
+function isClosedStore(nameOrCode){
+  const k = String(nameOrCode==null?'':nameOrCode).trim().toUpperCase().replace(/\s+/g,' ');
+  return Object.prototype.hasOwnProperty.call(CLOSED_STORES, k) || Object.keys(CLOSED_STORES).some(function(n){ return CLOSED_STORES[n]===k; });
+}
 function canonStoreName(name){
   const s = String(name==null?'':name).trim();
   const k = s.toUpperCase().replace(/\s+/g,' ');
@@ -2340,7 +2351,7 @@ function parseStockWs(ws){
   const agg = {}, order = [], ag = {}, agOrder = [];
   stockIterCells(ws, hi+1, [cP, cA, cD, cB, cQ, cBt, cSN], function(vP, vA, vD, vB, vQ, vBt, vSN){
     if (vP==null || vA==null) return;
-    const pl = String(vP).trim(), ar = normArticle(vA); if (!pl || !ar) return;
+    const pl = String(vP).trim(), ar = normArticle(vA); if (!pl || !ar || isClosedStore(pl)) return;
     const q = cQ!==-1 ? (Number(vQ)||0) : 1; if (!q) return;
     const k = pl+'|'+ar; let g = agg[k];
     if (!g){ g = agg[k] = [pl, ar, vD!=null ? String(vD).trim() : '', vB!=null ? String(vB).trim() : '', 0]; order.push(k); }
@@ -2430,7 +2441,7 @@ function parseTargetSheetRows(trows){
         const r = trows[i];
         if (!r || r[0]==null) continue;
         const nm = canonStoreName(String(r[0]).trim());
-        if (!nm) continue;
+        if (!nm || isClosedStore(nm)) continue;
         for (let c=1;c<brandNamesRow.length;c++){
           if (brandNamesRow[c]==null) continue;
           const bk = normalizeBrandKey(brandNamesRow[c]); const v = Number(r[c]);
@@ -2451,7 +2462,7 @@ function parseTargetSheetRows(trows){
       const name = canonStoreName(String(row[0]).trim());
       if (name.toUpperCase()==='GRAND TOTAL') break;
       const val = Number(row[1]);
-      if (isFinite(val)) targets.store[name] = (targets.store[name]||0) + val;
+      if (isFinite(val) && !isClosedStore(name)) targets.store[name] = (targets.store[name]||0) + val;
     }
   }
 
@@ -2462,7 +2473,7 @@ function parseTargetSheetRows(trows){
       const row = trows[i];
       if (!row || row[0]==null) break;
       const name = canonStoreName(String(row[0]).trim());
-      leaderByStore[name] = row[1]!==null&&row[1]!==undefined? String(row[1]).trim() : 'Tanpa Leader';
+      if (!isClosedStore(name)) leaderByStore[name] = row[1]!==null&&row[1]!==undefined? String(row[1]).trim() : 'Tanpa Leader';
     }
   }
 
@@ -2483,6 +2494,7 @@ function parseTargetSheetRows(trows){
       if (!row || row[0]==null) break;
       const name = canonStoreName(String(row[0]).trim());
       if (name.toUpperCase()==='GRAND TOTAL') break;
+      if (isClosedStore(name)) continue;
       Object.keys(colCat).forEach(function(c){
         if (row[c]==null || row[c]==='') return;
         const v = Number(row[c]);
@@ -2534,6 +2546,7 @@ function parseWorkbook(wb, fileName){
     const row = dataRows[i];
     if (!row || row.every(c=>c===null||c==='')) continue;
     const siteDesc = canonStoreName(row[col.site_desc]!==null&&row[col.site_desc]!==undefined? String(row[col.site_desc]).trim() : '');
+    if (isClosedStore(siteDesc)) continue;
     let category = row[col.category]!==null&&row[col.category]!==undefined? String(row[col.category]).trim() : '';
     // Samakan ejaan kategori: DEVICE / device / Handphone / HP = Device (tampil "Handphone"); kategori lain tidak peka huruf besar-kecil.
     if (/^(device|handphone|hp)$/i.test(category)) category = 'Device';
@@ -11876,6 +11889,7 @@ function payParseWorkbook(wb, fileName, onlyNamed){
       const iss = String(r[cI]==null?'':r[cI]).trim();
       if (!(iss in imap)){ imap[iss] = issuers.length; issuers.push(iss); }
       const code = String(r[cS]).trim();
+      if (isClosedStore(code) || (cN!==-1 && isClosedStore(r[cN]))) continue;
       if (!sites[code]) sites[code] = cN!==-1 && r[cN]!=null ? String(r[cN]).trim() : code;
       out.push([d, code, cO!==-1&&r[cO]!=null ? String(r[cO]).trim() : (d+'|'+code+'|'+i), imap[iss], Math.round(amt), (cO2!==-1 && cO2!==cO && r[cO2]!=null) ? String(r[cO2]).trim() : '']);
     }
