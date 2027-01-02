@@ -2029,7 +2029,7 @@ let state = {
   brandPivotShowEro: true, // true = tampilkan baris ERO di bawah tiap toko pada pivot brand
   brandStoreSub: 'ero', // sub-tampilan di bawah toko yang diklik di popup brand: 'ero' | 'type'
   brandStoreSel: null, // site_code toko yang sedang dibuka rincian "Tipe Terjual"-nya di popup by Store brand (null = tertutup)
-  opRacingKey: 'indosat', // tab racing yang aktif di dalam popup Tabel Operator
+  opProvSel: '', opRacingKey: 'indosat', // tab racing yang aktif di dalam popup Tabel Operator
   racingFromBrand: null, // key brand asal popup racing (tombol 🏁 Racing di dalam Pencapaian by Store) - utk tombol kembali
   brandVasView: 'brand', // 'brand' | 'store' - tampilan popup Kontribusi VAS
   brandVasSel: null, // nama toko yang rincian brand-nya terbuka (view By Store)
@@ -4017,7 +4017,7 @@ function captureCatPopup(){
   const base = state.motoSchemeOpen ? 'Skema_Racing_Motorola_Store_ERO' : state.samSchemeOpen ? 'Skema_Insentif_Samsung_Store_ERO' : state.samSumOpen ? 'Racing_Samsung_Summit_A_Series_by_Store' : state.samIncOpen ? 'Racing_Samsung_Tier_by_Store' : state.catTopOpen ? 'Top10_Barang_Accessories' : state.racingKey ? 'Racing_'+state.racingKey+'_by_Store' : state.brandPivotKey ? 'Pivot_Store_ERO_Brand_'+String(state.brandPivotKey).replace(/[^A-Za-z0-9]+/g,'_') : state.brandStoreKey ? 'Pencapaian_Brand_'+String(state.brandStoreKey).replace(/[^A-Za-z0-9]+/g,'_')+'_by_Store' : state.catOpOpen ? 'Operator_Pencapaian_per_Store' : state.catPivotOpen
     ? 'Pivot_Store_ERO_'+(state.catPivotMode==='gen' ? String(state.catPivotCat||'Kategori').replace(/[^A-Za-z0-9]+/g,'_') : state.catPivotMode==='acc'?'Aksesoris':'Boltech')
     : 'Pencapaian_'+String(state.catDetailKey||'Kategori').replace(/[^A-Za-z0-9]+/g,'_')+'_by_Store';
-  const fname = base+'_'+(state.dateFrom||'')+'_sd_'+(state.dateTo||'')+'.png';
+  const fname = base+(state.catOpOpen && state.catOpView!=='bi' && state.opProvSel ? '_'+opShownLabel() : '')+'_'+(state.dateFrom||'')+'_sd_'+(state.dateTo||'')+'.png';
   let cloneH = 0;
   (document.fonts && document.fonts.ready ? document.fonts.ready.catch(function(){}) : Promise.resolve()).then(function(){ return html2canvas(el, {
     backgroundColor: currentBgColor(), scale: capScale, useCORS: true, letterRendering: true,
@@ -7605,6 +7605,10 @@ const OP_TABLE_GROUPS = [
   {key:'Indosat', label:'Indosat', bg:'#ffff00', fg:'#000000'},
   {key:'Telkomsel', label:'Telkomsel', bg:'#ff0000', fg:'#ffffff'}
 ];
+// Pilihan operator yang ditampilkan di tabel Racing Operator per Store ('' = semua gabungan).
+function opShownGroups(){ const l = OP_TABLE_GROUPS.filter(function(g){ return g.key===state.opProvSel; }); return l.length ? l : OP_TABLE_GROUPS; }
+function opShownLabel(){ return opShownGroups().map(function(g){ return g.label; }).join(' / '); }
+function setOpProv(v){ state.opProvSel = v; render(); }
 function makeColorScale(vals){
   const a = vals.filter(function(v){ return v!==null && v!==undefined && isFinite(v); }).sort(function(x,y){ return x-y; });
   if (!a.length) return function(){ return ''; };
@@ -7954,6 +7958,7 @@ function renderCatOpBI(d){
 function renderCategoryOperator(d){
   if (!state.catOpOpen) return '';
   if (state.catOpView==='bi') return renderCatOpBI(d);
+  const groups = opShownGroups();
   const tg = getEffectiveTargets();
   const opT = tg.opStore || {};
   const stores = (d.stores||[]).filter(function(st){ return !racingStoreExcluded(st.site_desc); }).sort(function(a,b){ return String(a.site_desc).localeCompare(String(b.site_desc),'id'); });
@@ -7979,18 +7984,18 @@ function renderCategoryOperator(d){
   }
   const rows = stores.map(function(st){
     const o = {name:st.site_desc, code:st.site_code, g:{}};
-    OP_TABLE_GROUPS.forEach(function(g){ o.g[g.key] = calc(st.site_code, g); });
+    groups.forEach(function(g){ o.g[g.key] = calc(st.site_code, g); });
     return o;
   });
   const scales = {};
-  OP_TABLE_GROUPS.forEach(function(g){ scales[g.key] = makeColorScale(rows.map(function(r){ return r.g[g.key].pct; })); });
+  groups.forEach(function(g){ scales[g.key] = makeColorScale(rows.map(function(r){ return r.g[g.key].pct; })); });
   function num(n){ return fmt(n); }
   let body = '';
-  const totCols = 1+OP_TABLE_GROUPS.length*7;
+  const totCols = 1+groups.length*7;
   // Baris judul TSH/Area (subtotal) - sama seperti tabel racing lain; format kolom tetap
   function tshHdr(g){
     let h = '<tr class="area-hdr"><td class="cat-nm" style="text-align:left;">'+racingAreaLabel(g)+'</td>';
-    OP_TABLE_GROUPS.forEach(function(gr){
+    groups.forEach(function(gr){
       const t = {t:0,q:0,v:0,eq:0,ev:0,gap:0};
       g.idx.forEach(function(i){ const c = rows[i].g[gr.key]; t.t+=c.t; t.q+=c.q; t.v+=c.v; t.eq+=c.eq; t.ev+=c.ev; if (c.t>0) t.gap+=c.gap; });
       const pct = t.t>0 ? t.ev/t.t*100 : null, B = ' style="font-weight:800;"';
@@ -8002,7 +8007,7 @@ function renderCategoryOperator(d){
     if (r.__hdr){ body += tshHdr(r.__hdr); return; }
     const opSelOn = state.opSel===r.code;
     body += '<tr class="op-store store-row-click'+(opSelOn?' store-row-active':'')+'" onclick="if(!event.target.closest(\'input,button,[contenteditable]\'))selectOpStore(\''+String(r.code).replace(/'/g,"\\'")+'\')" title="Klik untuk lihat pencapaian by ERO &amp; barang terjual by Tipe toko ini"><td'+(opSelOn?' style="background:rgba(255,200,60,.28);font-weight:800;"':'')+'>'+escapeHtml(r.name)+'</td>';
-    OP_TABLE_GROUPS.forEach(function(g){
+    groups.forEach(function(g){
       const c = r.g[g.key];
       const tCell = editing ? editableNum(c.tm, true, 'opStore', r.code+'|'+g.key) : num(c.t);
       const bg = scales[g.key](c.pct);
@@ -8011,13 +8016,13 @@ function renderCategoryOperator(d){
     });
     body += '</tr>';
     if (opSelOn){
-      body += '<tr class="ero-expand-row"><td colspan="'+(1+OP_TABLE_GROUPS.length*7)+'" style="padding:0 0 8px 0;text-align:left;white-space:normal;">'
-        + racingOpStoreBox({site_code:r.code, site_desc:r.name}, d.filtered, 'Operator', state.opSub, 'setOpSub', OP_TABLE_GROUPS.map(function(g){ return g.key; }), d)+'</td></tr>';
+      body += '<tr class="ero-expand-row"><td colspan="'+(1+groups.length*7)+'" style="padding:0 0 8px 0;text-align:left;white-space:normal;">'
+        + racingOpStoreBox({site_code:r.code, site_desc:r.name}, d.filtered, 'Operator', state.opSub, 'setOpSub', groups.map(function(g){ return g.key; }), d)+'</td></tr>';
       if (state.opSub!=='type') body += racingOpEroRows(d, r.code, r.name, factor, r.g, scales);
     }
   });
   let foot = '<tr class="pv-total"><td style="background:var(--sub);">Grand Total</td>';
-  OP_TABLE_GROUPS.forEach(function(g){
+  groups.forEach(function(g){
     const t = {tm:0,t:0,q:0,v:0,eq:0,ev:0,gap:0};
     rows.forEach(function(r){ const c=r.g[g.key]; t.tm+=c.tm; t.t+=c.t; t.q+=c.q; t.v+=c.v; t.eq+=c.eq; t.ev+=c.ev; if (c.t>0) t.gap+=c.gap; });
     const pct = t.t>0 ? t.ev/t.t*100 : null;
@@ -8026,26 +8031,30 @@ function renderCategoryOperator(d){
   });
   foot += '</tr>';
   const gh = '<th rowspan="2" style="background:var(--sub);min-width:170px;">STORE</th>'
-    + OP_TABLE_GROUPS.map(function(g){
+    + groups.map(function(g){
       const st = 'background:'+g.bg+';color:'+g.fg+';';
       return '<th rowspan="2" style="'+st+'">Target '+g.label+'</th><th colspan="2" style="'+st+'">MTD</th><th colspan="2" style="'+st+'">Estimasi</th><th rowspan="2" style="'+st+'">GAP</th><th rowspan="2" style="'+st+'">%</th>';
     }).join('');
-  const sub = OP_TABLE_GROUPS.map(function(g){
+  const sub = groups.map(function(g){
     const st = 'background:'+g.bg+';color:'+g.fg+';';
     return '<th style="'+st+'">QTY</th><th style="'+st+'">VALUE</th><th style="'+st+'">QTY</th><th style="'+st+'">VALUE</th>';
   }).join('');
   const ctl = '<div class="pv-ctl">'
+    +'<select class="pv-btn cap-hide" onchange="setOpProv(this.value)" title="Pilih operator yang ditampilkan" aria-label="Pilih operator">'
+    +'<option value="">📶 Operator: Semua (gabungan)</option>'
+    +OP_TABLE_GROUPS.map(function(g){ return '<option value="'+g.key+'"'+(state.opProvSel===g.key?' selected':'')+'>📶 Operator: '+g.label+' saja</option>'; }).join('')
+    +'</select>'
     +(state.locked ? '' : '<button class="pv-btn'+(state.editing?' on':'')+'" onclick="toggleEditing()">'+(state.editing?'✓ Selesai Isi Target':'✎ Isi Target per Operator')+'</button>')
     +'<button class="pv-btn" onclick="biOpen()" title="Daftar HP program Bebas Internet XL 5G+ per area &amp; range harga">📱 HP Bebas Internet</button>'
     +(!state.locked && state.editing && isMultiMonthRange() ? '<span style="font-size:10.5px;color:var(--yellow);">Target hanya bisa diisi saat rentang dalam 1 bulan</span>' : '')
     +'</div>';
-  const anyTarget = rows.some(function(r){ return OP_TABLE_GROUPS.some(function(g){ return r.g[g.key].tm>0; }); });
+  const anyTarget = rows.some(function(r){ return groups.some(function(g){ return r.g[g.key].tm>0; }); });
   const hint = anyTarget ? '' : '<div class="cat-hint">ℹ Target per operator per toko belum diisi: klik <b>✎ Isi Target per Operator</b> lalu isi kolom Target (tersimpan otomatis di browser ini). Sebelum diisi, GAP dan % belum bermakna.</div>';
   const note = 'MTD = aktual pada rentang tanggal terpilih. Estimasi = '+(isProjectionMode()?'proyeksi akhir bulan (aktual &divide; hari berjalan &times; jumlah hari bulan)':'sama dengan MTD (di luar mode proyeksi bulanan target diprorata sesuai periode)')+'. GAP = MTD Value &minus; Target. % = Estimasi Value &divide; Target. Transaksi operator selain XL, Indosat, dan Telkomsel (PLN, Vidio, dst) tidak ditampilkan. Warna % memakai skala merah (terendah) &ndash; kuning (median) &ndash; hijau (tertinggi) per operator.';
   const opPanel = (rows.length && !state.opSel) ? '<div class="cat-hint x-note" style="margin-top:6px;">👆 Klik nama toko untuk melihat pencapaian by ERO &amp; barang terjual by Tipe tepat di bawah nama toko tersebut.</div>' : '';
   return '<div class="cat-overlay" onclick="if(event.target===this)closeCatOperator()">'
     +'<div class="cat-detail" style="max-width:min(1700px,98vw);">'
-    +'<div class="cat-detail-title"><span>🏁 Racing Operator per Store &ndash; XL / Indosat / Telkomsel</span><span style="display:flex;gap:6px;align-items:center;"><span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span><span class="x" style="border:1px solid var(--border);" onclick="backToCatDetail(\'Operator\')" title="Kembali ke rincian per kategori">⬅ Rincian</span><span class="x" onclick="closeCatOperator()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
+    +'<div class="cat-detail-title"><span>🏁 Racing Operator per Store &ndash; '+opShownLabel()+'</span><span style="display:flex;gap:6px;align-items:center;"><span class="x cap-hide" style="border:1px solid var(--border);" onclick="captureCatPopup()" title="Simpan semua data sebagai gambar">📸</span><span class="x" style="border:1px solid var(--border);" onclick="backToCatDetail(\'Operator\')" title="Kembali ke rincian per kategori">⬅ Rincian</span><span class="x" onclick="closeCatOperator()" title="Tutup (Esc)">✕ Tutup</span></span></div>'
     +ctl+hint
     +(rows.length ? '<div class="pivot-wrap"><table class="pivot-tbl op-tbl"><thead><tr>'+gh+'</tr><tr>'+sub+'</tr></thead><tbody>'+body+'</tbody><tfoot>'+foot+'</tfoot></table></div>' : '<div class="cat-hint">Belum ada data di rentang tanggal terpilih.</div>')
     +opPanel
@@ -9987,7 +9996,7 @@ function setRacingTab(key){ state.racingKey = key; state.racingSel = null; if (s
 // (per operator: Target | MTD Qty/Value | Estimasi Qty/Value | GAP | %), jadi otomatis sejajar dengan header.
 // Target per ERO = target toko dibagi jumlah ERO toko tsb (yang punya penjualan operator); GAP & % dihitung dari target itu.
 function racingOpEroRows(d, code, name, factor, sg, scales){
-  const groups = OP_TABLE_GROUPS, ncol = 1+groups.length*7;
+  const groups = opShownGroups(), ncol = 1+groups.length*7;
   const m = {};
   (d.filtered||[]).forEach(function(r){
     if (r[2]!=='Operator' || (r[1]!==code && r[1]!==name)) return;
